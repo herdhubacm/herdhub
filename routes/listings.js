@@ -19,7 +19,7 @@ function sanitizeText(str, maxLen) {
   return String(str).trim().slice(0, maxLen);
 }
 
-const PRICE_TYPES   = ['fixed','negotiable','obo','call','per_head','per_lb','per_cwt','firm','each','per_pair','per_lb_hanging'];
+const PRICE_TYPES   = ['fixed','negotiable','obo','call','per_head','per_lb','per_cwt','firm','each','per_pair','per_lb_hanging','per_season','per_month','per_cow'];
 // Farm to Table: Buy Beef ('farm_to_table') and Processors and Lockers ('processors')
 const F2T_CATEGORIES = ['farm_to_table','processors'];
 const F2T_TIERS      = ['farm_to_table','t_bone','filet'];
@@ -32,12 +32,16 @@ const OPTIONS = {
   proc_inspection:         ['usda','state','custom_exempt'],
   proc_species:            ['beef','hogs','sheep_goats','bison','deer_game','poultry'],
   proc_services:           ['slaughter','mobile_slaughter','cut_wrap','sausage','smoking_curing','dry_aging','vacuum_pack'],
+  rent_delivery:           ['owner_delivers','lessee_hauls'],
 };
+// Bulls for Rent
+const RENT_TERMS = ['season','months','year','flexible'];
+const RENT_BSE   = ['passed','not_tested'];
 const AVAILABILITY = ['ready_now','seasonal','pre_order','sold_out'];
 const OPTION_WORDS = {
   farm_proteins: 'what you sell', farm_product_forms: 'how you sell it', farm_production_methods: 'how it is raised',
   farm_processing: 'where it is processed', farm_delivery: 'how buyers get it',
-  proc_inspection: 'inspection type', proc_species: 'species', proc_services: 'services',
+  proc_inspection: 'inspection type', proc_species: 'species', proc_services: 'services', rent_delivery: 'who hauls the bull',
 };
 // A list field arrives as a JSON string (posting, multipart) or an array (editing, JSON).
 function optionList(v) {
@@ -129,6 +133,30 @@ function listingExtras(b) {
     out.proc_capacity = v;
   }
   if (has('proc_haul')) out.proc_haul = b.proc_haul === true || b.proc_haul === 'true';
+  // Bulls for Rent fields
+  const dateField = (key, words) => {
+    if (!has(key)) return null;
+    const d = b[key];
+    if (d && !(/^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(Date.parse(d)))) return { error: `Enter ${words} as a date, or leave it blank.` };
+    out[key] = d || null; return null;
+  };
+  if (has('rent_term')) {
+    if (b.rent_term && !RENT_TERMS.includes(b.rent_term)) return { error: 'Pick a lease length from the list.' };
+    out.rent_term = b.rent_term || null;
+  }
+  if (has('rent_bse')) {
+    if (b.rent_bse && !RENT_BSE.includes(b.rent_bse)) return { error: 'Pick passed or not tested for the breeding soundness exam.' };
+    out.rent_bse = b.rent_bse || null;
+  }
+  for (const [key, words] of [['rent_bse_date', 'the exam date'], ['rent_available', 'the date he is available']]) {
+    const e = dateField(key, words); if (e) return e;
+  }
+  if (has('rent_cows')) {
+    const v = num(b.rent_cows);
+    if (v !== null && !(Number.isInteger(v) && v > 0 && v <= 500)) return { error: 'Enter how many cows he can cover as a whole number, or leave it blank.' };
+    out.rent_cows = v;
+  }
+  if (has('rent_ack')) out.rent_ack = b.rent_ack === true || b.rent_ack === 'true';
   return out;
 }
 
@@ -144,8 +172,14 @@ function f2tMissing(category, v) {
     if (!(v.proc_species || []).length) return 'Pick at least one species you process.';
     if (!(v.proc_services || []).length) return 'Pick at least one service you offer.';
   }
+  if (category === 'bull_rental') {
+    if (!v.rent_term) return 'Pick a lease length.';
+    if (!(v.rent_delivery || []).length) return 'Pick who hauls the bull: you deliver, the renter hauls, or either.';
+  }
   return null;
 }
+// Groups a listing can't be edited into or out of (their plans and required boxes differ)
+const categoryGroup = c => F2T_CATEGORIES.includes(c) ? 'f2t' : c === 'bull_rental' ? 'rental' : 'other';
 
 // ── Multer — memory storage only ──────────────────────
 // Files land in req.files as Buffer objects, then we
@@ -491,7 +525,7 @@ router.get('/homepage', async (_req, res) => {
       // Steakholders and Featured Ads show every live placement; the side columns grow to fit
       Q("l.tier='filet'", 100),
       Q("l.tier='t_bone'", 100),
-      Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('bulls','bred_heifers','bred_cows','open_heifers','open_cows','cow_calf_pairs','feeder_stocker','showstock','dairy','bottle_calves','beef_cattle','fat_cattle','embryos','semen','full_herd')", 15),
+      Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('bulls','bred_heifers','bred_cows','open_heifers','open_cows','cow_calf_pairs','feeder_stocker','showstock','dairy','bottle_calves','beef_cattle','fat_cattle','embryos','semen','full_herd','bull_rental')", 15),
       Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('equipment','trailers','chutes_pens')", 8),
       query(`SELECT ${SECTION_COLS_FULL}, l.farm_name, l.farm_proteins, l.farm_production_methods, l.farm_operation_size FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='farm_to_table' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL}, l.proc_inspection, l.proc_species, l.proc_lead_weeks, l.proc_haul FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='processors' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
@@ -591,12 +625,19 @@ router.get('/:id', optionalAuth, async (req, res) => {
     ]);
     listing.photos = photosRes.rows;
 
-    // Only expose seller contact info to authenticated users
+    // Only expose seller contact info to authenticated users. Bulls for Rent: only after the
+    // viewer checks the acknowledgment (or owns the listing).
     if (req.user) {
+      let mayContact = true;
+      if (listing.category === 'bull_rental' && String(listing.user_id) !== String(req.user.id)) {
+        const { rows: ack } = await query('SELECT 1 FROM rental_acks WHERE listing_id=$1 AND user_id=$2', [id, req.user.id]);
+        mayContact = ack.length > 0;
+        listing.rent_acked = mayContact;
+      }
       const { rows: contactRows } = await query(
         'SELECT phone FROM users WHERE id=$1', [listing.user_id]
       );
-      if (contactRows.length && listing.contact_pref !== 'message') listing.seller_phone = contactRows[0].phone;
+      if (mayContact && contactRows.length && listing.contact_pref !== 'message') listing.seller_phone = contactRows[0].phone;
       const { rows: saved } = await query(
         'SELECT 1 FROM saved_listings WHERE user_id=$1 AND listing_id=$2',
         [req.user.id, id]
@@ -636,7 +677,7 @@ router.post('/', authenticateToken, requireVerifiedEmail, upload.array('photos',
       'equipment','trailers','chutes_pens','working_dogs','feed_hay',
       'sale_barns','ranches_farms','breed_associations',
       'farm_to_table','processors','livestock_services','feed_stores',
-      'insurance_finance','full_herd'
+      'insurance_finance','full_herd','bull_rental'
     ];
     if (!validCategories.includes(category))
       return res.status(400).json({ error: 'Invalid category' });
@@ -650,6 +691,8 @@ router.post('/', authenticateToken, requireVerifiedEmail, upload.array('photos',
     if (!isF2T && safeTier === 'farm_to_table') safeTier = 'burger';
     const f2tProblem = f2tMissing(category, extra);
     if (f2tProblem) return res.status(400).json({ error: f2tProblem });
+    if (category === 'bull_rental' && extra.rent_ack !== true)
+      return res.status(400).json({ error: 'Check the Bulls for Rent box to post: rented bulls are between the lessee and the lessor.', code: 'RENT_ACK' });
     const isFeatured = ['sirloin','ribeye','filet','t_bone','farm_to_table'].includes(safeTier);
     const photoLimit = tierPhotoLimit(safeTier);
     const launchTrial   = plans.isLaunchTrial(safeTier);
@@ -684,10 +727,11 @@ router.post('/', authenticateToken, requireVerifiedEmail, upload.array('photos',
           farm_deposit_required, farm_deposit_amount, farm_call_for_price,
           farm_tours, farm_operation_size, farm_years,
           status, launch_promo, awaiting_approval, contact_pref,
-          proc_inspection, proc_species, proc_services, proc_lead_weeks, proc_haul, proc_capacity)
+          proc_inspection, proc_species, proc_services, proc_lead_weeks, proc_haul, proc_capacity,
+          rent_term, rent_bse, rent_bse_date, rent_cows, rent_available, rent_delivery, rent_ack_at)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
                $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,
-               $40,$41,$42,$43,$44,$45,$46,$47,$48,$49)
+               $40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56)
        RETURNING id`,
       [
         req.user.id, sanitizeText(title, MAX_TITLE_LEN), sanitizeText(description, MAX_DESC_LEN), category,
@@ -719,6 +763,8 @@ router.post('/', authenticateToken, requireVerifiedEmail, upload.array('photos',
         extra.contact_pref || 'either',
         extra.proc_inspection ?? null, extra.proc_species ?? null, extra.proc_services ?? null,
         extra.proc_lead_weeks ?? null, extra.proc_haul === true, extra.proc_capacity ?? null,
+        extra.rent_term ?? null, extra.rent_bse ?? null, extra.rent_bse_date ?? null, extra.rent_cows ?? null,
+        extra.rent_available ?? null, extra.rent_delivery ?? null, category === 'bull_rental' ? new Date() : null,
       ]
     );
     const listingId = rows[0].id;
@@ -831,7 +877,7 @@ const VALID_CATEGORIES = [
   'equipment','trailers','chutes_pens','working_dogs','feed_hay',
   'sale_barns','ranches_farms','breed_associations',
   'farm_to_table','processors','livestock_services','feed_stores',
-  'insurance_finance','full_herd'
+  'insurance_finance','full_herd','bull_rental'
 ];
 
 async function ownListing(req, res) {
@@ -873,9 +919,14 @@ router.put('/:id', authenticateToken, async (req, res) => {
     const place = extra.zip_place || null;
     // Farm to Table listings stay in Farm to Table, and other listings stay out, so the plan keeps working
     const newCat = has('category') ? b.category : l.category;
-    if (F2T_CATEGORIES.includes(l.category) !== F2T_CATEGORIES.includes(newCat))
-      return res.status(400).json({ error: F2T_CATEGORIES.includes(l.category) ? 'A Farm to Table listing stays in Farm to Table. Post a new listing for anything else.' : 'To list in Farm to Table, post a new Farm to Table listing.' });
-    const F2T_KEYS = [...Object.keys(OPTIONS), 'farm_name', 'farm_availability', 'farm_harvest_date', 'farm_deposit_amount', 'farm_deposit_required', 'proc_lead_weeks', 'proc_haul', 'proc_capacity'];
+    if (categoryGroup(l.category) !== categoryGroup(newCat)) {
+      const msg = categoryGroup(l.category) === 'f2t' ? 'A Farm to Table listing stays in Farm to Table. Post a new listing for anything else.'
+        : categoryGroup(l.category) === 'rental' ? 'A Bulls for Rent listing stays in Bulls for Rent. Post a new listing to sell him.'
+        : categoryGroup(newCat) === 'f2t' ? 'To list in Farm to Table, post a new Farm to Table listing.' : 'To offer a bull for rent, post a new Bulls for Rent listing.';
+      return res.status(400).json({ error: msg });
+    }
+    const F2T_KEYS = [...Object.keys(OPTIONS), 'farm_name', 'farm_availability', 'farm_harvest_date', 'farm_deposit_amount', 'farm_deposit_required', 'proc_lead_weeks', 'proc_haul', 'proc_capacity',
+      'rent_term', 'rent_bse', 'rent_bse_date', 'rent_cows', 'rent_available'];
     const merged = {}; F2T_KEYS.forEach(k => { merged[k] = keep(k); });
     const f2tProblem = f2tMissing(newCat, merged);
     if (f2tProblem) return res.status(400).json({ error: f2tProblem });
@@ -892,6 +943,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
            farm_processing=$24, farm_delivery=$25, farm_availability=$26, farm_harvest_date=$27,
            farm_deposit_amount=$28, farm_deposit_required=$29,
            proc_inspection=$30, proc_species=$31, proc_services=$32, proc_lead_weeks=$33, proc_haul=$34, proc_capacity=$35,
+           rent_term=$36, rent_bse=$37, rent_bse_date=$38, rent_cows=$39, rent_available=$40, rent_delivery=$41,
            updated_at=NOW()
        WHERE id=$12`,
       [
@@ -908,6 +960,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
         ...['farm_name','farm_proteins','farm_product_forms','farm_production_methods','farm_processing','farm_delivery',
             'farm_availability','farm_harvest_date','farm_deposit_amount'].map(k => merged[k]), merged.farm_deposit_required === true,
         merged.proc_inspection, merged.proc_species, merged.proc_services, merged.proc_lead_weeks, merged.proc_haul === true, merged.proc_capacity,
+        merged.rent_term, merged.rent_bse, merged.rent_bse_date, merged.rent_cows, merged.rent_available, merged.rent_delivery,
       ]
     );
     if (global.apiCache?.clearListingCache) global.apiCache.clearListingCache();
@@ -1146,6 +1199,24 @@ router.post('/:id/save', authenticateToken, async (req, res) => {
   }
 });
 
+// ── POST /api/listings/:id/rent-ack ── a buyer checks the Bulls for Rent box before contacting
+router.post('/:id/rent-ack', authenticateToken, async (req, res) => {
+  try {
+    const id = parseInt(req.params.id);
+    if (isNaN(id)) return res.status(400).json({ error: 'Invalid listing ID' });
+    const { rows } = await query(
+      `SELECT l.id, l.category, l.contact_pref, u.phone FROM listings l JOIN users u ON u.id=l.user_id
+        WHERE l.id=$1 AND l.status='active' AND l.deleted_at IS NULL`, [id]);
+    if (!rows.length) return res.status(404).json({ error: 'Listing not found' });
+    if (rows[0].category !== 'bull_rental') return res.status(400).json({ error: 'Only Bulls for Rent listings need this.' });
+    await query('INSERT INTO rental_acks (listing_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [id, req.user.id]);
+    res.json({ ok: true, seller_phone: rows[0].contact_pref !== 'message' ? rows[0].phone : null });
+  } catch (err) {
+    console.error('POST /listings/:id/rent-ack:', err.message);
+    res.status(500).json({ error: 'Could not save that. Please try again.' });
+  }
+});
+
 // ── POST /api/listings/:id/contact ────────────────────
 router.post('/:id/contact', authenticateToken, async (req, res) => {
   try {
@@ -1153,9 +1224,13 @@ router.post('/:id/contact', authenticateToken, async (req, res) => {
     if (!body) return res.status(400).json({ error: 'Message body required' });
 
     const { rows } = await query(
-      'SELECT user_id, title FROM listings WHERE id=$1', [req.params.id]
+      'SELECT user_id, title, category FROM listings WHERE id=$1', [req.params.id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Listing not found' });
+    if (rows[0].category === 'bull_rental' && String(rows[0].user_id) !== String(req.user.id)) {
+      const { rows: ack } = await query('SELECT 1 FROM rental_acks WHERE listing_id=$1 AND user_id=$2', [req.params.id, req.user.id]);
+      if (!ack.length) return res.status(400).json({ error: 'Check the Bulls for Rent box first: rented bulls are between the lessee and the lessor.', code: 'RENT_ACK' });
+    }
 
     await query(
       'INSERT INTO messages (listing_id, from_user, to_user, subject, body) VALUES ($1,$2,$3,$4,$5)',

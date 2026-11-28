@@ -634,7 +634,7 @@ async function start() {
           'feeder_stocker','fat_cattle','bottle_calves','cow_calf_pairs','embryos','semen','showstock','dairy',
           'equipment','trailers','chutes_pens','working_dogs','feed_hay','farm_to_table','processors',
           'sale_barns','ranches_farms','breed_associations','livestock_services','feed_stores',
-          'insurance_finance','full_herd','beef_cattle']);
+          'insurance_finance','full_herd','beef_cattle','bull_rental']);
         const unknown = rows.map(r => r.category).filter(c => !valid.has(c));
         if (unknown.length) console.warn('⚠️  Unknown listing categories in DB:', unknown.join(', '));
         else console.log('✅  All listing categories valid');
