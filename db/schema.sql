@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS listings (
                                   'equipment','trailers','chutes_pens','working_dogs','feed_hay',
                                   'sale_barns','ranches_farms','breed_associations',
                                   'farm_to_table','processors','livestock_services','feed_stores',
-                                  'insurance_finance','full_herd'
+                                  'insurance_finance','full_herd','bull_rental'
                                 )),
   subcategory      TEXT,
   breed            TEXT,

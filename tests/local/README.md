@@ -1,0 +1,33 @@
+# Local API checks
+
+These scripts drive a running copy of the app against a throwaway Postgres. They never touch production.
+
+## Set up (once per machine)
+
+1. Install `embedded-postgres@17.5.0-beta.15` in a scratch folder and start it on port 54329 with user and password `test`, then create the `herdhub` database. (The full method is in the vault: Platform.md, Gotchas, "Full-stack local test with a real database".)
+2. Start the app from the repo root:
+
+   ```bash
+   NODE_ENV=development PORT=8790 DATABASE_URL=postgres://test:test@localhost:54329/herdhub JWT_SECRET=local-test STORAGE_PROVIDER=local node server.js
+   ```
+
+   All migrations run on start.
+
+## Run
+
+Each script expects a clean `listings` table, because some of them count results. Clear it between scripts:
+
+```bash
+node -e "const {Pool}=require('pg');const p=new Pool({connectionString:'postgres://test:test@localhost:54329/herdhub'});p.query('DELETE FROM listing_photos; DELETE FROM listings;').then(()=>p.end())"
+```
+
+| Script | Covers |
+|---|---|
+| `test-core.js` | Burger post, Mark Sold, Relist, Delete, one free featured trial at a time, Prime approval |
+| `test-form.js` | Listing form fields, ZIP lookup, contact preference, photo order |
+| `test-signup.js` | Short sign-up, sign-in messages, phone saved from the listing form |
+| `test-f2t.js` | Buy Beef and Processors: fields, required picks, plans, editing, renew |
+| `test-f2t2.js` | Farm to Table homepage rows, Prime placement, Recent Listings, browse filters |
+| `test-rent.js` | Bulls for Rent: the acknowledgment on posting and inquiring, fields, editing, lease template |
+
+Each prints its checks and ends with `N passed, M failed`.

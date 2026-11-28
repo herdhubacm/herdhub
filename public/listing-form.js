@@ -5,7 +5,8 @@
  * loadMyListings, loadHomepageSections, loadRecentListings).
  * Steps: what -> details -> photos -> price and location -> plan -> review.
  * Farm to Table has two kinds: 'beef' (Buy Beef, category farm_to_table) and
- * 'processor' (Processors and Lockers, category processors).
+ * 'processor' (Processors and Lockers, category processors). Bulls for Rent is kind 'rental'
+ * (category bull_rental); posting it needs the acknowledgment box (RENT_ACK_TEXT).
  * Editing skips the plan step and opens on review.
  */
 (function () {
@@ -14,7 +15,7 @@
   // ── Categories ───────────────────────────────────────────
   const GROUPS = [
     { label: 'Cattle', cats: [
-      ['bulls', 'Bulls', '🐂'], ['bred_heifers', 'Bred Heifers', '🐄'], ['bred_cows', 'Bred Cows', '🐄'],
+      ['bulls', 'Bulls', '🐂'], ['bull_rental', 'Bull for Rent', '🐂'], ['bred_heifers', 'Bred Heifers', '🐄'], ['bred_cows', 'Bred Cows', '🐄'],
       ['open_heifers', 'Open Heifers', '🐄'], ['open_cows', 'Open Cows', '🐄'], ['cow_calf_pairs', 'Cow/Calf Pairs', '🐄'],
       ['feeder_stocker', 'Feeder / Stocker', '🐃'], ['fat_cattle', 'Fat Cattle', '🥩'], ['bottle_calves', 'Bottle Calves', '🍼'],
       ['showstock', 'Showstock', '🏆'], ['dairy', 'Dairy', '🥛'], ['bucking_bulls', 'Bucking Bulls', '🤠'],
@@ -38,6 +39,7 @@
     if (cat === 'embryos' || cat === 'semen') return 'genetics';
     if (cat === 'working_dogs') return 'dog';
     if (['equipment', 'trailers', 'chutes_pens', 'feed_hay'].includes(cat)) return 'goods';
+    if (cat === 'bull_rental') return 'rental';
     if (cat === 'farm_to_table') return 'beef';
     if (cat === 'processors') return 'processor';
     if (['ranches_farms', 'sale_barns', 'breed_associations', 'livestock_services', 'feed_stores', 'insurance_finance'].includes(cat)) return 'business';
@@ -56,11 +58,16 @@
     farm_delivery: [['farm_pickup', 'Pickup at the farm'], ['local_delivery', 'Local delivery'], ['ships_regional', 'Ships in the region (frozen)'], ['ships_nationwide', 'Ships nationwide (frozen)']],
     proc_inspection: [['usda', 'USDA inspected'], ['state', 'State inspected'], ['custom_exempt', 'Custom exempt']],
     proc_species: [['beef', 'Beef'], ['hogs', 'Hogs'], ['sheep_goats', 'Sheep and goats'], ['bison', 'Bison'], ['deer_game', 'Deer and game'], ['poultry', 'Poultry']],
+    rent_delivery: [['owner_delivers', 'I deliver him'], ['lessee_hauls', 'Renter hauls him']],
     proc_services: [['slaughter', 'Harvest at the plant'], ['mobile_slaughter', 'On-farm harvest'], ['cut_wrap', 'Cut and wrap'], ['sausage', 'Sausage'], ['smoking_curing', 'Smoking and curing'], ['dry_aging', 'Dry aging'], ['vacuum_pack', 'Vacuum packing']],
   };
+  // Bulls for Rent
+  const RENT_ACK_TEXT = 'I understand rented bulls are between the lessee and the lessor. Herd Hub is not responsible for terms, pricing, viability, longevity, health or performance.';
+  const RENT_TERMS = [['season', 'One season'], ['months', 'By the month'], ['year', 'A full year'], ['flexible', 'Flexible']];
+  const RENT_BSE = [['passed', 'Passed'], ['not_tested', 'Not tested yet']];
   const AVAIL = [['ready_now', 'Ready now'], ['pre_order', 'Taking orders'], ['seasonal', 'Seasonal'], ['sold_out', 'Sold out for now']];
 
-  const AUTO_SEX = { bulls: 'bull', bucking_bulls: 'bull', bred_heifers: 'heifer', open_heifers: 'heifer',
+  const AUTO_SEX = { bull_rental: 'bull', bulls: 'bull', bucking_bulls: 'bull', bred_heifers: 'heifer', open_heifers: 'heifer',
     bred_cows: 'cow', open_cows: 'cow', cow_calf_pairs: 'cow' };
   const ASK_SEX = ['feeder_stocker', 'fat_cattle', 'bottle_calves', 'showstock', 'dairy', 'full_herd'];
 
@@ -86,10 +93,11 @@
     }
     if (k === 'genetics') return [['each', 'Each'], ['fixed', 'Total for the lot']];
     if (k === 'business' || k === 'processor') return [];
+    if (k === 'rental') return [['per_season', 'Per breeding season'], ['per_month', 'Per month'], ['per_cow', 'Per cow exposed'], ['fixed', 'Total for the lease']];
     if (k === 'beef') return [['per_lb_hanging', 'Per lb hanging'], ['per_lb', 'Per lb take-home'], ['each', 'Per box'], ['fixed', 'Total price']];
     return [['fixed', 'Price'], ['each', 'Each']];
   }
-  const UNIT_WORD = { per_lb_hanging: '/lb hanging', per_head: '/head', per_cwt: '/cwt', per_lb: '/lb', per_pair: '/pair', each: ' each', obo: ' OBO', negotiable: ', negotiable', firm: ' firm', fixed: '' };
+  const UNIT_WORD = { per_season: '/season', per_month: '/month', per_cow: '/cow', per_lb_hanging: '/lb hanging', per_head: '/head', per_cwt: '/cwt', per_lb: '/lb', per_pair: '/pair', each: ' each', obo: ' OBO', negotiable: ', negotiable', firm: ' firm', fixed: '' };
 
   // ── Plans ────────────────────────────────────────────────
   const PLANS = {
@@ -120,6 +128,7 @@
       farm_name: '', farm_proteins: ['beef'], farm_product_forms: [], farm_production_methods: [], farm_processing: [], farm_delivery: [],
       farm_availability: 'ready_now', farm_harvest_date: '', farm_deposit_amount: '',
       proc_inspection: [], proc_species: ['beef'], proc_services: [], proc_lead_weeks: '', proc_haul: false, proc_capacity: '',
+      rent_term: 'season', rent_bse: '', rent_bse_date: '', rent_cows: '', rent_available: '', rent_delivery: [], rent_ack: false,
     };
   }
   function steps() {
@@ -187,6 +196,9 @@
           farm_deposit_amount: l.farm_deposit_amount == null ? '' : String(Number(l.farm_deposit_amount)),
           proc_lead_weeks: l.proc_lead_weeks == null ? '' : String(l.proc_lead_weeks), proc_haul: !!l.proc_haul,
           proc_capacity: l.proc_capacity == null ? '' : String(l.proc_capacity),
+          rent_term: l.rent_term || 'season', rent_bse: l.rent_bse || '', rent_cows: l.rent_cows == null ? '' : String(l.rent_cows),
+          rent_bse_date: l.rent_bse_date ? String(l.rent_bse_date).slice(0, 10) : '', rent_available: l.rent_available ? String(l.rent_available).slice(0, 10) : '',
+          rent_ack: !!l.rent_ack_at, rent_ack_at: l.rent_ack_at || null,
         });
         Object.keys(OPT).forEach(key => { S.data[key] = (l[key] || []).filter(v => OPT[key].some(o => o[0] === v)); });
         S.photos = (l.photos || []).map(p => ({ kind: 'old', id: Number(p.id), url: p.thumb_url || p.url }));
@@ -281,8 +293,10 @@
       // Editing keeps the listing where its plan works: Farm to Table stays put,
       // business plans stay with businesses, seller plans stay with cattle and equipment.
       if (isF2T(S.data.category)) return `<p class="lf-lead">Farm to Table listings stay in the Farm to Table section. Tap Next to edit the details.</p>`;
+      if (S.data.category === 'bull_rental') return `<p class="lf-lead">Bulls for Rent listings stay in Bulls for Rent. Tap Next to edit the details.</p>`;
       const biz = ['t_bone', 'filet'].includes(S.data.tier), seller = ['sirloin', 'ribeye'].includes(S.data.tier);
-      groups = GROUPS.filter(g => g.label !== 'Farm to Table' && (biz ? g.label === 'Businesses and services' : seller ? g.label !== 'Businesses and services' : true));
+      groups = GROUPS.filter(g => g.label !== 'Farm to Table' && (biz ? g.label === 'Businesses and services' : seller ? g.label !== 'Businesses and services' : true))
+        .map(g => ({ ...g, cats: g.cats.filter(c => c[0] !== 'bull_rental') }));
     }
     html += groups.map(g => `<div class="lf-group"><div class="lf-group-label">${g.label}</div><div class="lf-tiles">${
       g.cats.map(([v, l, e]) => `<button type="button" class="lf-tile${S.data.category === v ? ' selected' : ''}" data-lf="cat" data-v="${v}" aria-pressed="${S.data.category === v}"><span class="lf-tile-emoji">${e}</span><span>${l}</span></button>`).join('')
@@ -296,12 +310,12 @@
     const catInfo = CAT[cat] || { label: cat, emoji: '' };
     const examples = { livestock: 'e.g. 12 Black Angus Bred Heifers, due March', genetics: 'e.g. Registered Angus semen, 10 straws',
       dog: 'e.g. Started Border Collie, 2 yr, working cattle', goods: 'e.g. 2019 W-W Cattle Chute, used one season', business: 'e.g. Smith Ranch Supply, Amarillo',
-      beef: 'e.g. Grass-fed beef halves and quarters', processor: 'e.g. Smith Meat Processing, Amarillo' };
+      beef: 'e.g. Grass-fed beef halves and quarters', processor: 'e.g. Smith Meat Processing, Amarillo', rental: 'e.g. Registered Angus bull for lease, 3 yr, calving ease' };
     let html = `<div class="lf-chip">${catInfo.emoji} ${esc(catInfo.label)} <button type="button" class="lf-link" data-lf="goto" data-step="what">Change</button></div>`;
     html += field('title', k === 'business' || k === 'processor' ? 'Business name and headline' : 'Title',
       `<input type="text" id="lf-title" maxlength="120" value="${esc(d.title)}" placeholder="${examples[k]}">`,
       { business: 'Buyers see this first. Your business name and what you do.', processor: 'Buyers see this first. Your business name and town.', beef: 'Buyers see this first. Say what you sell, like halves and quarters.' }[k] || 'Buyers see this first. Say what it is and how many.');
-    if (k === 'livestock' || k === 'genetics') {
+    if (k === 'livestock' || k === 'genetics' || k === 'rental') {
       html += field('breed', 'Breed', `<select id="lf-breed"><option value="">Pick a breed (optional)</option>${BREEDS.map(b => `<option${d.breed === b ? ' selected' : ''}>${esc(b)}</option>`).join('')}${d.breed && !BREEDS.includes(d.breed) ? `<option selected>${esc(d.breed)}</option>` : ''}</select>`);
     }
     if (k === 'dog') html += field('breed', 'Breed', `<input type="text" id="lf-breed" maxlength="60" value="${esc(d.breed)}" placeholder="e.g. Border Collie">`);
@@ -322,12 +336,12 @@
       html += `<label class="lf-check"><input type="checkbox" id="lf-proc_haul" ${d.proc_haul ? 'checked' : ''}> We can pick up live animals</label>`;
     }
     if (!NO_QTY.includes(k)) {
-      const qLabel = { livestock: 'How many head?', genetics: cat === 'semen' ? 'How many straws?' : 'How many embryos?', dog: 'How many dogs?', goods: 'How many?' }[k];
+      const qLabel = { rental: 'How many bulls?', livestock: 'How many head?', genetics: cat === 'semen' ? 'How many straws?' : 'How many embryos?', dog: 'How many dogs?', goods: 'How many?' }[k];
       html += `<div class="form-row">` + field('quantity', qLabel, `<input type="number" id="lf-quantity" inputmode="numeric" min="1" value="${esc(d.quantity)}">`);
       if (k === 'livestock') html += field('weight', 'Average weight (lb)', `<input type="number" id="lf-weight" inputmode="decimal" min="1" max="5000" value="${esc(d.weight_lbs)}" placeholder="optional">`);
       html += `</div>`;
     }
-    if (k === 'livestock' || k === 'dog') {
+    if (k === 'livestock' || k === 'dog' || k === 'rental') {
       const withSex = k === 'livestock' && ASK_SEX.includes(cat);
       html += (withSex ? `<div class="form-row">` : '') + field('age', 'Age', `<div class="lf-inline"><input type="number" id="lf-age" inputmode="numeric" min="0" value="${esc(d.age_value)}" placeholder="optional"><select id="lf-age-unit"><option value="months"${d.age_unit === 'months' ? ' selected' : ''}>months</option><option value="years"${d.age_unit === 'years' ? ' selected' : ''}>years</option></select></div>`);
       if (withSex) {
@@ -335,10 +349,22 @@
         html += `</div>`;
       }
     }
+    if (k === 'rental') {
+      html += `<div class="form-row">` +
+        field('rent_term', 'Lease length', `<select id="lf-rent_term">${RENT_TERMS.map(([v, l]) => `<option value="${v}"${d.rent_term === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`) +
+        field('rent_available', 'Available from (optional)', `<input type="date" id="lf-rent_available" value="${esc(d.rent_available)}">`) + `</div>`;
+      html += `<div class="form-row">` +
+        field('rent_bse', 'Breeding soundness exam', `<select id="lf-rent_bse"><option value="">Pick one (optional)</option>${RENT_BSE.map(([v, l]) => `<option value="${v}"${d.rent_bse === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`) +
+        field('rent_bse_date', 'Exam date (optional)', `<input type="date" id="lf-rent_bse_date" value="${esc(d.rent_bse_date)}">`) + `</div>`;
+      html += field('rent_cows', 'How many cows can he cover? (optional)', `<input type="number" id="lf-rent_cows" inputmode="numeric" min="1" max="500" value="${esc(d.rent_cows)}" placeholder="e.g. 25">`);
+      html += checks('rent_delivery', 'Who hauls him?');
+      html += `<div class="lf-hint" style="margin:-6px 0 14px">Need a lease to start from? <a href="/bull-lease-template.html" target="_blank" rel="noopener">Print our bull lease template</a>. It's a starting point, not legal advice.</div>`;
+    }
     if (k === 'business' || k === 'beef' || k === 'processor') html += field('website', 'Website (optional)', `<input type="url" id="lf-website" inputmode="url" value="${esc(d.website_url)}" placeholder="https://yourranch.com">`);
     const descHint = { livestock: 'Health and vaccinations, breeding or calving dates, temperament, papers, why you are selling.',
       genetics: 'Sire or dam, registration numbers, EPDs, storage and shipping.', dog: 'Training, temperament, papers, what stock they work.',
       goods: 'Year, make and model, condition, hours or miles, what is included.', business: 'What you offer, who you serve, hours, how to reach you.',
+      rental: 'Disposition, EPDs or calving ease, what he has been used on, vaccinations, and what the renter needs to provide.',
       beef: 'Breed, how the cattle are raised and finished, typical hanging weight, what a share includes, how ordering and pickup work.',
       processor: 'Hours, how to book, drop-off days, what customers bring or pay, anything buyers should know.' }[k];
     html += field('description', 'Description', `<textarea id="lf-description" rows="5" maxlength="5000" placeholder="Write a few lines for buyers">${esc(d.description)}</textarea>`, descHint);
@@ -442,6 +468,12 @@
     const words = key => (d[key] || []).map(v => (OPT[key].find(o => o[0] === v) || [v, v])[1]).join(', ');
     const pills = [];
     if (k === 'beef') { if (d.farm_name) pills.push(esc(d.farm_name)); if (words('farm_product_forms')) pills.push(esc(words('farm_product_forms'))); if (words('farm_production_methods')) pills.push(esc(words('farm_production_methods'))); }
+    if (k === 'rental') {
+      pills.push(esc((RENT_TERMS.find(r => r[0] === d.rent_term) || ['', ''])[1]));
+      if (d.rent_bse) pills.push(d.rent_bse === 'passed' ? 'Breeding soundness exam passed' : 'Not tested yet');
+      if (d.rent_cows) pills.push(`Covers ${esc(d.rent_cows)} cows`);
+      if (words('rent_delivery')) pills.push(esc(words('rent_delivery')));
+    }
     if (k === 'processor') { pills.push(esc(words('proc_inspection'))); pills.push(esc(words('proc_species'))); if (d.proc_lead_weeks !== '') pills.push(Number(d.proc_lead_weeks) === 0 ? 'Taking animals now' : `Booking ${esc(d.proc_lead_weeks)} weeks out`); if (d.proc_haul) pills.push('Picks up live animals'); }
     if (d.breed) pills.push(esc(d.breed));
     if (!NO_QTY.includes(k) && Number(d.quantity) > 1) pills.push(`${esc(d.quantity)} ${k === 'livestock' ? 'head' : ''}`.trim());
@@ -464,6 +496,11 @@
     const P = PLANS[d.tier] || { name: d.tier };
     html += row('Plan', `${P.icon || ''} ${esc(P.name)}${P.launch ? ', free during launch' : ', free'}${d.tier === 't_bone' || d.tier === 'filet' ? '. Reviewed by hand before it goes live.' : ''}`, S.mode === 'new' ? 'plan' : null);
     html += `</div>`;
+    if (k === 'rental') {
+      html += S.mode === 'new' || !d.rent_ack_at
+        ? `<label class="lf-check lf-ack" id="lf-f-rent_ack"><input type="checkbox" id="lf-rent_ack" ${d.rent_ack ? 'checked' : ''}> <span>${RENT_ACK_TEXT}</span></label><div class="lf-ferr" id="lf-e-rent_ack"></div>`
+        : `<p class="lf-hint">You checked the Bulls for Rent box on ${esc(new Date(d.rent_ack_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}.</p>`;
+    }
     if (S.mode === 'new') html += `<p class="lf-terms">By posting you confirm the listing is accurate and you agree to our <a href="javascript:void(0)" data-action="page" data-page="terms">Terms of Service</a> and <a href="javascript:void(0)" data-action="page" data-page="user-agreement">User Agreement</a>, including seller responsibilities for livestock compliance.</p>`;
     return html;
   }
@@ -475,9 +512,11 @@
     if (name === 'details') {
       bind('lf-title', 'title'); bind('lf-breed', 'breed'); bind('lf-quantity', 'quantity'); bind('lf-weight', 'weight_lbs');
       bind('lf-age', 'age_value'); bind('lf-age-unit', 'age_unit'); bind('lf-sex', 'sex'); bind('lf-website', 'website_url'); bind('lf-description', 'description');
+      bind('lf-rent_term', 'rent_term'); bind('lf-rent_available', 'rent_available'); bind('lf-rent_bse', 'rent_bse'); bind('lf-rent_bse_date', 'rent_bse_date'); bind('lf-rent_cows', 'rent_cows');
       bind('lf-farm_name', 'farm_name'); bind('lf-proc_lead_weeks', 'proc_lead_weeks'); bind('lf-proc_capacity', 'proc_capacity');
       const haul = $('lf-proc_haul'); if (haul) haul.addEventListener('change', () => { d.proc_haul = haul.checked; saveDraft(); });
     }
+    const ack = $('lf-rent_ack'); if (ack) ack.addEventListener('change', () => { d.rent_ack = ack.checked; const e = $('lf-e-rent_ack'); if (e) e.textContent = ''; saveDraft(); });
     document.querySelectorAll('#lf-body input[data-arr]').forEach(cb => cb.addEventListener('change', () => {
       const key = cb.dataset.arr, set = new Set(d[key] || []);
       if (cb.checked) set.add(cb.value); else set.delete(cb.value);
@@ -621,6 +660,10 @@
       if (!NO_QTY.includes(k) && !(parseInt(d.quantity) >= 1)) bad('quantity', 'Enter 1 or more.');
       const need = (key, msg) => { if (!(d[key] || []).length) bad(key, msg); };
       if (k === 'beef') { need('farm_proteins', 'Pick at least one thing you sell.'); need('farm_product_forms', 'Pick at least one way you sell it.'); }
+      if (k === 'rental') {
+        need('rent_delivery', 'Pick who hauls him.');
+        if (d.rent_cows !== '' && !(Number.isInteger(Number(d.rent_cows)) && Number(d.rent_cows) > 0 && Number(d.rent_cows) <= 500)) bad('rent_cows', 'Enter a whole number, or leave it blank.');
+      }
       if (k === 'processor') {
         need('proc_inspection', 'Pick your inspection type.'); need('proc_species', 'Pick at least one.'); need('proc_services', 'Pick at least one.');
         if (d.proc_lead_weeks !== '' && !(Number.isInteger(Number(d.proc_lead_weeks)) && Number(d.proc_lead_weeks) >= 0 && Number(d.proc_lead_weeks) <= 104)) bad('proc_lead_weeks', 'Enter whole weeks from 0 to 104, or leave it blank.');
@@ -659,10 +702,10 @@
     const age = d.age_value === '' ? '' : String(Number(d.age_value) * (d.age_unit === 'years' ? 12 : 1));
     const p = {
       category: d.category, title: d.title.trim(), description: d.description.trim(),
-      breed: (k === 'livestock' || k === 'genetics' || k === 'dog') ? d.breed : '',
+      breed: (k === 'livestock' || k === 'genetics' || k === 'dog' || k === 'rental') ? d.breed : '',
       quantity: NO_QTY.includes(k) ? '1' : String(parseInt(d.quantity) || 1),
-      weight_lbs: k === 'livestock' ? d.weight_lbs : '', age_months: (k === 'livestock' || k === 'dog') ? age : '',
-      sex: k === 'livestock' ? (AUTO_SEX[d.category] || d.sex || '') : '',
+      weight_lbs: k === 'livestock' ? d.weight_lbs : '', age_months: (k === 'livestock' || k === 'dog' || k === 'rental') ? age : '',
+      sex: (k === 'livestock' || k === 'rental') ? (AUTO_SEX[d.category] || d.sex || '') : '',
       price: (k === 'business' || k === 'processor' || d.call) ? '' : d.price,
       price_type: (k === 'business' || k === 'processor') ? 'fixed' : d.call ? 'call' : (d.price_type || 'fixed'),
       zip: d.zip || '', city: d.city.trim(), state: d.state, contact_pref: d.contact_pref,
@@ -673,6 +716,10 @@
       farm_name: (d.farm_name || '').trim(), farm_proteins: list('farm_proteins'), farm_product_forms: list('farm_product_forms'),
       farm_production_methods: list('farm_production_methods'), farm_processing: list('farm_processing'), farm_delivery: list('farm_delivery'),
       farm_availability: d.farm_availability || '', farm_harvest_date: d.farm_harvest_date || '', farm_deposit_amount: d.farm_deposit_amount || '',
+    });
+    if (k === 'rental') Object.assign(p, {
+      rent_term: d.rent_term || 'season', rent_bse: d.rent_bse || '', rent_bse_date: d.rent_bse_date || '', rent_cows: d.rent_cows === '' ? '' : String(d.rent_cows),
+      rent_available: d.rent_available || '', rent_delivery: list('rent_delivery'), rent_ack: d.rent_ack ? 'true' : 'false',
     });
     if (k === 'processor') Object.assign(p, {
       proc_inspection: list('proc_inspection'), proc_species: list('proc_species'), proc_services: list('proc_services'),
@@ -792,6 +839,11 @@
         for (const s of ['details', 'photos', 'price']) {
           if (!quickCheck(s)) { S.step = st.indexOf(s); render(); check(s); return; }
         }
+        if (S.data.category === 'bull_rental' && !S.data.rent_ack) {
+          const e = $('lf-e-rent_ack'); if (e) e.textContent = 'Check this box to post a bull for rent.';
+          showError('Check the Bulls for Rent box to post.'); const box = $('lf-f-rent_ack'); if (box) box.scrollIntoView({ block: 'center' });
+          return;
+        }
         S.mode === 'edit' ? submitEdit() : submitNew();
         return;
       }
@@ -805,7 +857,8 @@
     const has = key => (d[key] || []).length > 0;
     if (name === 'details') return (d.title || '').trim().length >= 5 && (d.description || '').trim().length >= 10 && (NO_QTY.includes(k) || parseInt(d.quantity) >= 1)
       && (k !== 'beef' || (has('farm_proteins') && has('farm_product_forms')))
-      && (k !== 'processor' || (has('proc_inspection') && has('proc_species') && has('proc_services')));
+      && (k !== 'processor' || (has('proc_inspection') && has('proc_species') && has('proc_services')))
+      && (k !== 'rental' || has('rent_delivery'));
     if (name === 'photos') return S.photos.length > 0 && !S.processing;
     if (name === 'price') return (k === 'business' || k === 'processor' || d.call || Number(d.price) > 0) && !!d.city && !!d.state && (d.contact_pref === 'message' || !!phoneDigits(d.phone))
       && (k !== 'beef' || has('farm_delivery'));

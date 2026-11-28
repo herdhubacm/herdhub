@@ -390,6 +390,7 @@ input[type=search]::-webkit-search-cancel-button,input[type=search]::-webkit-sea
 .ftf-opsize-grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 16px}
 .ftf-checkbox-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:2px 12px}
 @media(max-width:600px){.ftf-opsize-grid{grid-template-columns:1fr}.ftf-checkbox-grid{grid-template-columns:1fr 1fr}}
+.lf-ack{background:#f9f4ec;border:1px solid var(--light-tan);border-radius:4px;padding:10px 12px;align-items:flex-start;line-height:1.45;font-size:13px;margin-top:14px}
 .lf-checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(135px,1fr));gap:0 12px}
 .lf-checks .lf-check{margin:0;padding:6px 0;line-height:1.3;align-items:flex-start}
 .ftf-pill{display:inline-block;background:rgba(90,122,74,.12);color:#5a7a4a;font-family:'Inter',sans-serif;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;padding:4px 10px;border-radius:12px;margin:2px}
@@ -676,6 +677,7 @@ header.scrolled{background:rgba(10,10,10,.92)!important;backdrop-filter:blur(12p
           <option value="beef_cattle">Beef Cattle</option>
           <option value="dairy">Dairy Cattle</option>
           <option value="bulls">Bulls</option>
+          <option value="bull_rental">Bulls for Rent</option>
           <option value="bucking_bulls">Bucking Bulls</option>
           <option value="bred_heifers">Bred Heifers</option>
           <option value="bottle_calves">Calves</option>
@@ -1577,6 +1579,7 @@ header.scrolled{background:rgba(10,10,10,.92)!important;backdrop-filter:blur(12p
         <option value="">All Categories</option>
         <optgroup label="🐄 Cattle">
           <option value="bulls">Bulls</option>
+          <option value="bull_rental">Bulls for Rent</option>
           <option value="bucking_bulls">Bucking Bulls</option>
           <option value="bred_heifers">Bred Heifers</option>
           <option value="bred_cows">Bred Cows</option>
@@ -1918,6 +1921,7 @@ header.scrolled{background:rgba(10,10,10,.92)!important;backdrop-filter:blur(12p
             <select id="ss-category" style="width:100%;padding:8px;border:1px solid var(--light-tan);border-radius:4px;font-size:13px">
               <option value="">Any Category</option>
               <option value="bulls">Bulls</option>
+          <option value="bull_rental">Bulls for Rent</option>
               <option value="beef_cattle">Beef Cattle</option>
               <option value="bred_heifers">Bred Heifers</option>
               <option value="cow_calf_pairs">Cow/Calf Pairs</option>
@@ -4276,7 +4280,7 @@ function renderListingCard(l, darkBg) {
 
 function catEmoji(cat) {
   const m = {
-    bulls:'🐂', bucking_bulls:'🤠', bred_heifers:'🐄', bred_cows:'🐄', open_heifers:'🐮', open_cows:'🐮',
+    bulls:'🐂', bull_rental:'🐂', bucking_bulls:'🤠', bred_heifers:'🐄', bred_cows:'🐄', open_heifers:'🐮', open_cows:'🐮',
     feeder_stocker:'🐄', fat_cattle:'🐄', bottle_calves:'🐮', cow_calf_pairs:'🐄',
     embryos:'🔬', semen:'🔬', showstock:'🏆', dairy:'🥛', beef_cattle:'🐄',
     equipment:'🚜', trailers:'🚛', chutes_pens:'🔩', working_dogs:'🐕', feed_hay:'🌾',
@@ -4288,7 +4292,7 @@ function catEmoji(cat) {
 // Businesses and processors have no price; their cards show none instead of "Call for price"
 const NO_PRICE_CATS = ['processors','ranches_farms','sale_barns','breed_associations','livestock_services','feed_stores','insurance_finance'];
 function fmtCat(cat) {
-  const named = { farm_to_table: 'Buy Beef', processors: 'Processors and Lockers' };
+  const named = { farm_to_table: 'Buy Beef', processors: 'Processors and Lockers', bull_rental: 'Bulls for Rent' };
   return named[cat] || (cat||'').replace(/_/g,' ').replace(/\b\w/g,c=>c.toUpperCase());
 }
 
@@ -4511,6 +4515,33 @@ function buildFtfDetail(l) {
   return sections.join('');
 }
 
+// ── Bulls for Rent detail and acknowledgment ───────────
+const RENT_ACK_TEXT = 'I understand rented bulls are between the lessee and the lessor. Herd Hub is not responsible for terms, pricing, viability, longevity, health or performance.';
+const RENT_WORDS = { season:'One breeding season', months:'By the month', year:'A full year', flexible:'Flexible, ask the owner',
+  owner_delivers:'Owner delivers him', lessee_hauls:'Renter hauls him' };
+function buildRentalDetail(l) {
+  const day = d => d ? new Date(String(d).slice(0, 10) + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '';
+  const rows = [];
+  if (l.rent_term) rows.push(['Lease', RENT_WORDS[l.rent_term] || l.rent_term]);
+  if (l.rent_available) rows.push(['Available from', day(l.rent_available)]);
+  if (l.rent_bse) rows.push(['Breeding soundness exam', l.rent_bse === 'passed' ? 'Passed' + (l.rent_bse_date ? ' ' + day(l.rent_bse_date) : '') : 'Not tested yet']);
+  if (l.rent_cows) rows.push(['Covers', `About ${Number(l.rent_cows)} cows`]);
+  if ((l.rent_delivery || []).length) rows.push(['Hauling', l.rent_delivery.map(v => RENT_WORDS[v] || v).join(' or ')]);
+  return `<div class="ftf-detail-section" style="margin-bottom:14px">${rows.map(([k, v]) => `<div style="display:flex;gap:10px;font-size:13px;color:#555;line-height:1.9"><span class="ftf-detail-label" style="min-width:150px;margin:0;line-height:1.9">${k}</span><span>${escHtml(v)}</span></div>`).join('')}
+    <div style="font-size:11px;color:#888;line-height:1.5;margin-top:10px">${escHtml(RENT_ACK_TEXT.replace(/^I understand r/, 'R'))} <a href="/bull-lease-template.html" target="_blank" rel="noopener" style="color:var(--rust)">Bull lease template</a></div></div>`;
+}
+async function confirmRentAck(id) {
+  const box = document.getElementById('rent-ack-check'), err = document.getElementById('rent-ack-err');
+  if (!box || !box.checked) { err.textContent = 'Check the box first.'; err.style.display = 'block'; return; }
+  const btn = document.getElementById('rent-ack-go'); if (btn) btn.disabled = true;
+  try {
+    const r = await fetch(`${API}/api/listings/${id}/rent-ack`, { method: 'POST', headers: { Authorization: `Bearer ${authToken}` } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Could not save that. Please try again.');
+    openListing(id);
+  } catch (e) { err.textContent = e.message; err.style.display = 'block'; if (btn) btn.disabled = false; }
+}
+
 // ── Listing Detail Modal ────────────────────────────────
 async function openListing(id) {
   window._currentListingId = id;
@@ -4549,7 +4580,7 @@ async function openListing(id) {
     }
 
     // Price display
-    const priceLabel = {per_lb_hanging:'/lb hanging', per_head:'/head', per_cwt:'/cwt', per_lb:'/lb', per_pair:'/pair', each:' each', obo:' OBO', negotiable:', negotiable', call:'', fixed:''}[l.price_type] || '';
+    const priceLabel = {per_season:'/season', per_month:'/month', per_cow:'/cow', per_lb_hanging:'/lb hanging', per_head:'/head', per_cwt:'/cwt', per_lb:'/lb', per_pair:'/pair', each:' each', obo:' OBO', negotiable:', negotiable', call:'', fixed:''}[l.price_type] || '';
     const priceHtml = l.price
       ? `<span style="font-family:'Libre Baskerville',serif;font-size:28px;font-weight:900;color:var(--rust)">$${Number(l.price).toLocaleString()}<span style="font-size:15px;font-weight:400;color:#888">${priceLabel}</span></span>`
       : NO_PRICE_CATS.includes(l.category) ? '' : `<span style="font-size:18px;color:#888;font-style:italic">Call for price</span>`;
@@ -4567,12 +4598,23 @@ async function openListing(id) {
       l.quantity > 1 && pill((/^(embryos|semen|equipment|trailers|chutes_pens|feed_hay|working_dogs)$/.test(l.category) ? 'Qty: ' : 'Head: ') + escHtml(l.quantity)),
       l.weight_lbs   && pill(Number(l.weight_lbs).toLocaleString() + ' lb avg'),
       ageTxt         && pill('Age: ' + ageTxt),
-      sexTxt && !/^(bulls|bucking_bulls|bred_heifers|open_heifers|bred_cows|open_cows|cow_calf_pairs)$/.test(l.category) && pill(sexTxt),
+      sexTxt && !/^(bulls|bull_rental|bucking_bulls|bred_heifers|open_heifers|bred_cows|open_cows|cow_calf_pairs)$/.test(l.category) && pill(sexTxt),
     ].filter(Boolean).join('');
 
     // Contact section — show phone only if logged in
     let contactHtml = '';
-    if (authToken) {
+    const rentGate = l.category === 'bull_rental' && authToken && !(currentUser && String(currentUser.id) === String(l.user_id)) && !l.rent_acked;
+    if (rentGate) {
+      contactHtml = `
+        <div id="rent-ack-box" style="background:#f9f4ec;border:1px solid var(--light-tan);border-radius:6px;padding:14px">
+          <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;cursor:pointer;color:#333">
+            <input type="checkbox" id="rent-ack-check" style="width:20px;height:20px;flex-shrink:0;accent-color:var(--rust);margin-top:1px">
+            <span>${escHtml(RENT_ACK_TEXT)}</span>
+          </label>
+          <button class="btn-primary" id="rent-ack-go" style="width:100%;justify-content:center;margin-top:12px" onclick="confirmRentAck(${Number(l.id)})">Contact the Owner</button>
+          <div id="rent-ack-err" style="display:none;color:#991b1b;font-size:12px;margin-top:8px"></div>
+        </div>`;
+    } else if (authToken) {
       contactHtml = `
         <div style="display:flex;flex-direction:column;gap:8px">
           ${l.seller_phone ? `
@@ -4602,6 +4644,7 @@ async function openListing(id) {
         ${pills ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">${pills}</div>` : ''}
 
         ${l.category === 'farm_to_table' || l.category === 'processors' ? buildFtfDetail(l) : ''}
+        ${l.category === 'bull_rental' ? buildRentalDetail(l) : ''}
 
         ${l.description ? `<div style="font-size:14px;color:#444;line-height:1.7;margin-bottom:20px;white-space:pre-line">${escHtml(l.description)}</div>` : ''}
 
@@ -4614,7 +4657,7 @@ async function openListing(id) {
           ${/^https?:\/\//i.test(l.website_url || '') ? `<a href="${escHtml(l.website_url)}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;gap:8px;padding:12px 16px;background:var(--dark-brown);color:var(--gold);border:1.5px solid var(--gold);border-radius:4px;font-family:'Inter',sans-serif;font-weight:600;letter-spacing:.08em;text-transform:uppercase;font-size:13px;text-decoration:none">🌐 Visit Website</a>` : ''}
           ${contactHtml}
           <!-- Share row -->
-          <div style="display:flex;gap:8px">
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
             <button data-action="share-fb" data-id="${l.id}" data-title="${encodeURIComponent(l.title)}" style="flex:1;display:flex;align-items:center;justify-content:center;gap:6px;padding:10px 8px;background:#1877f2;color:white;border:none;border-radius:4px;font-family:'Inter',sans-serif;font-size:12px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;cursor:pointer">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="white"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
               Share
@@ -4626,8 +4669,8 @@ async function openListing(id) {
               ↗ More
             </button>
           
-          <button class="btn-secondary" style="font-size:11px;padding:7px 12px;border-color:var(--rust);color:var(--rust);margin-left:auto" data-action="report-listing" aria-label="Report this listing">⚠ Report</button></div>
-          <button class="btn-secondary" style="width:100%;justify-content:center" onclick="toggleSave(${l.id}, this)">
+          <button class="btn-secondary" style="font-size:11px;padding:7px 12px;border-color:var(--rust);color:var(--rust);background:#fff;flex:1 1 100%;justify-content:center" data-action="report-listing" aria-label="Report this listing">⚠ Report</button></div>
+          <button class="btn-secondary" style="width:100%;justify-content:center;color:var(--dark-brown);border-color:var(--light-tan);background:#fff" onclick="toggleSave(${l.id}, this)">
             ${l.is_saved ? '❤️ Saved' : '♡ Save Listing'}
           </button>
         </div>
@@ -5305,7 +5348,7 @@ function myListingCard(l, confirm) {
   const st = myListingState(l);
   const days = daysUntilExpiry(l.expires_at);
   const fmt = d => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const unit = {per_lb_hanging:'/lb hanging', per_head:'/head', per_cwt:'/cwt', per_lb:'/lb', per_pair:'/pair', each:' each'}[l.price_type] || '';
+  const unit = {per_season:'/season', per_month:'/month', per_cow:'/cow', per_lb_hanging:'/lb hanging', per_head:'/head', per_cwt:'/cwt', per_lb:'/lb', per_pair:'/pair', each:' each'}[l.price_type] || '';
   const price = l.price ? '$' + Number(l.price).toLocaleString() + unit : NO_PRICE_CATS.includes(l.category) ? '' : 'Call for price';
   const thumbSrc = l.thumb_small || l.thumb;
   const canView = st.key === 'active';
@@ -5845,7 +5888,7 @@ let mapCenter = { lat: 39.5, lng: -98.35 };
 let mapCategory = 'all';
 let mapAllListings = [];
 
-const CATTLE_CATS = ['bulls','bucking_bulls','bred_heifers','bred_cows','open_heifers','open_cows','feeder_stocker','fat_cattle','bottle_calves','cow_calf_pairs','embryos','semen','showstock','dairy'];
+const CATTLE_CATS = ['bulls','bull_rental','bucking_bulls','bred_heifers','bred_cows','open_heifers','open_cows','feeder_stocker','fat_cattle','bottle_calves','cow_calf_pairs','embryos','semen','showstock','dairy'];
 
 function getMarkerColor(cat) {
   if (CATTLE_CATS.includes(cat)) return '#8B3214';
@@ -7118,6 +7161,6 @@ function dismissPWABanner() {
 }
 </script>
 
-<script src="/listing-form.js?v=5"></script>
+<script src="/listing-form.js?v=6"></script>
 </body>
 </html>
