@@ -255,7 +255,8 @@ router.get('/', optionalAuth, async (req, res) => {
       conditions.push(`l.category = $${p}`); params.push(category); p++;
     }
     if (state)      { conditions.push(`l.state = $${p}`);           params.push(state);          p++; }
-    if (breed)      { conditions.push(`l.breed ILIKE $${p}`);       params.push(`%${breed}%`);   p++; }
+    // Breed matches from the start of a word: "angus" finds Black Angus and Red Angus, not Brangus
+    if (breed)      { conditions.push(`l.breed ~* $${p}`);          params.push('\\m' + String(breed).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')); p++; }
     if (sex)        { conditions.push(`l.sex = $${p}`);             params.push(sex);            p++; }
     if (tier) {
       const tierArr = tier.split(',').map(t => t.trim()).filter(Boolean);
@@ -275,6 +276,15 @@ router.get('/', optionalAuth, async (req, res) => {
       if (vals.length) { conditions.push(`l.${col} && $${p}::text[]`); params.push(vals); p++; }
     }
     if (haul === '1' || haul === 'true') conditions.push('l.proc_haul = TRUE');
+    // Bulls for Rent filters: lease length (one of RENT_TERMS) and who hauls (rent_delivery)
+    if (req.query.term) {
+      const terms = String(req.query.term).split(',').map(v => v.trim()).filter(v => RENT_TERMS.includes(v));
+      if (terms.length) { conditions.push(`l.rent_term = ANY($${p}::text[])`); params.push(terms); p++; }
+    }
+    if (req.query.hauling) {
+      const hv = String(req.query.hauling).split(',').map(v => v.trim()).filter(v => OPTIONS.rent_delivery.includes(v));
+      if (hv.length) { conditions.push(`l.rent_delivery && $${p}::text[]`); params.push(hv); p++; }
+    }
     // Recent Listings: Prime and Choice Farm to Table spots show in their own row and the side columns instead
     if (exclude_f2t_featured === '1') conditions.push(`NOT (l.category IN ('farm_to_table','processors') AND l.tier IN ('filet','t_bone'))`);
 
@@ -301,6 +311,7 @@ router.get('/', optionalAuth, async (req, res) => {
                 l.views, l.created_at, l.lat, l.lng,
                 l.farm_name, l.farm_proteins, l.farm_production_methods,
                 l.proc_inspection, l.proc_species, l.proc_lead_weeks,
+                l.rent_term, l.rent_bse, l.rent_delivery,
                 u.name AS seller_name, u.is_verified AS seller_verified,
                 (SELECT url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb,
                 (SELECT thumb_url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb_small
@@ -521,7 +532,9 @@ router.get('/homepage', async (_req, res) => {
 
     // Farm to Table rows: Prime first, then Choice, then the rest in a fresh order each time
     const F2T_ORDER = `CASE l.tier WHEN 'filet' THEN 0 WHEN 't_bone' THEN 1 ELSE 2 END, RANDOM()`;
-    const [stakeholders, featuredAds, featuredCattle, featuredEquipment, farmToTable, processors, recent] = await Promise.all([
+    // Bulls for Rent row: Ribeye first, then Sirloin, then the rest in a fresh order each time
+    const RENT_ORDER = `CASE l.tier WHEN 'ribeye' THEN 0 WHEN 'sirloin' THEN 1 ELSE 2 END, RANDOM()`;
+    const [stakeholders, featuredAds, featuredCattle, featuredEquipment, farmToTable, processors, bullRentals, recent] = await Promise.all([
       // Steakholders and Featured Ads show every live placement; the side columns grow to fit
       Q("l.tier='filet'", 100),
       Q("l.tier='t_bone'", 100),
@@ -529,6 +542,7 @@ router.get('/homepage', async (_req, res) => {
       Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('equipment','trailers','chutes_pens')", 8),
       query(`SELECT ${SECTION_COLS_FULL}, l.farm_name, l.farm_proteins, l.farm_production_methods, l.farm_operation_size FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='farm_to_table' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL}, l.proc_inspection, l.proc_species, l.proc_lead_weeks, l.proc_haul FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='processors' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
+      query(`SELECT ${SECTION_COLS_FULL}, l.rent_term, l.rent_bse, l.rent_delivery FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='bull_rental' AND ${ACTIVE} ORDER BY ${RENT_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.status='active' AND NOT (l.category IN ('farm_to_table','processors') AND l.tier IN ('filet','t_bone')) ORDER BY l.created_at DESC LIMIT 12`),
     ]);
 
@@ -539,6 +553,7 @@ router.get('/homepage', async (_req, res) => {
       featuredEquipment: featuredEquipment.rows,
       farmToTable: farmToTable.rows,
       processors: processors.rows,
+      bullRentals: bullRentals.rows,
       recent: recent.rows,
     };
 

@@ -5,7 +5,7 @@ These scripts drive a running copy of the app against a throwaway Postgres. They
 ## Set up (once per machine)
 
 1. Install `embedded-postgres@17.5.0-beta.15` in a scratch folder and start it on port 54329 with user and password `test`, then create the `herdhub` database. (The full method is in the vault: Platform.md, Gotchas, "Full-stack local test with a real database".)
-2. Start the app from the repo root:
+2. Copy the tracked files to a scratch folder (`git ls-files -z | xargs -0 -I{} rsync -R "{}" <scratch>/app/`), run `npm ci` there, and start the app from that copy (the repo itself has no `node_modules`). Run the scripts from `<scratch>/app/tests/local/` so `test-signup.js` finds `../../routes/auth`:
 
    ```bash
    NODE_ENV=development PORT=8790 DATABASE_URL=postgres://test:test@localhost:54329/herdhub JWT_SECRET=local-test STORAGE_PROVIDER=local node server.js
@@ -29,5 +29,8 @@ node -e "const {Pool}=require('pg');const p=new Pool({connectionString:'postgres
 | `test-f2t.js` | Buy Beef and Processors: fields, required picks, plans, editing, renew |
 | `test-f2t2.js` | Farm to Table homepage rows, Prime placement, Recent Listings, browse filters |
 | `test-rent.js` | Bulls for Rent: the acknowledgment on posting and inquiring, fields, editing, lease template |
+| `test-rent2.js` | Bulls for Rent homepage row (Ribeye, then Sirloin first) and browse filters: breed, lease length, hauling, state |
+
+`test-f2t2.js` and `test-rent2.js` check the homepage, which the server caches for 5 minutes: restart the server before each.
 
 Each prints its checks and ends with `N passed, M failed`.
