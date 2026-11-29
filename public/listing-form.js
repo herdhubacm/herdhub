@@ -65,6 +65,9 @@
   const RENT_ACK_TEXT = 'I understand rented bulls are between the lessee and the lessor. Herd Hub is not responsible for terms, pricing, viability, longevity, health or performance.';
   const RENT_TERMS = [['season', 'One season'], ['months', 'By the month'], ['year', 'A full year'], ['flexible', 'Flexible']];
   const RENT_BSE = [['passed', 'Passed'], ['not_tested', 'Not tested yet']];
+  // What kind of bull he is (optional, Bulls and Bulls for Rent only; buyers can filter on it)
+  const BULL_TYPES = [['calving_ease', 'Calving ease (heifers)'], ['maternal', 'Maternal'], ['terminal', 'Terminal'], ['balanced', 'Balanced (all-purpose)']];
+  const BULL_TYPE_CATS = ['bulls', 'bull_rental'];
   const AVAIL = [['ready_now', 'Ready now'], ['pre_order', 'Taking orders'], ['seasonal', 'Seasonal'], ['sold_out', 'Sold out for now']];
 
   const AUTO_SEX = { bull_rental: 'bull', bulls: 'bull', bucking_bulls: 'bull', bred_heifers: 'heifer', open_heifers: 'heifer',
@@ -121,7 +124,7 @@
   function blankData() {
     const u = me();
     return {
-      category: '', title: '', breed: '', quantity: '1', weight_lbs: '', age_value: '', age_unit: 'months', sex: '',
+      category: '', title: '', breed: '', bull_type: '', quantity: '1', weight_lbs: '', age_value: '', age_unit: 'months', sex: '',
       description: '', website_url: '', price: '', price_type: '', call: false,
       zip: '', city: u.city || '', state: u.state || '', place_ok: false,
       contact_pref: u.phone ? 'either' : 'message', phone: u.phone || '', tier: 'burger',
@@ -184,7 +187,7 @@
         const months = l.age_months == null ? '' : Number(l.age_months);
         const inYears = months !== '' && months >= 24 && months % 12 === 0;
         Object.assign(S.data, {
-          category: l.category, title: l.title || '', breed: l.breed || '', quantity: String(l.quantity || 1),
+          category: l.category, title: l.title || '', breed: l.breed || '', bull_type: l.bull_type || '', quantity: String(l.quantity || 1),
           weight_lbs: l.weight_lbs == null ? '' : String(Number(l.weight_lbs)),
           age_value: months === '' ? '' : String(inYears ? months / 12 : months), age_unit: inYears ? 'years' : 'months',
           sex: l.sex || '', description: l.description || '', website_url: l.website_url || '',
@@ -317,6 +320,10 @@
       { business: 'Buyers see this first. Your business name and what you do.', processor: 'Buyers see this first. Your business name and town.', beef: 'Buyers see this first. Say what you sell, like halves and quarters.' }[k] || 'Buyers see this first. Say what it is and how many.');
     if (k === 'livestock' || k === 'genetics' || k === 'rental') {
       html += field('breed', 'Breed', `<select id="lf-breed"><option value="">Pick a breed (optional)</option>${BREEDS.map(b => `<option${d.breed === b ? ' selected' : ''}>${esc(b)}</option>`).join('')}${d.breed && !BREEDS.includes(d.breed) ? `<option selected>${esc(d.breed)}</option>` : ''}</select>`);
+    }
+    if (BULL_TYPE_CATS.includes(cat)) {
+      html += field('bull_type', 'What kind of bull is he? (optional)', `<select id="lf-bull_type"><option value="">Not sure or skip</option>${BULL_TYPES.map(([v, l]) => `<option value="${v}"${d.bull_type === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`,
+        'Buyers can search by this. Calving ease: safe on first-calf heifers. Maternal: for raising replacement heifers. Terminal: every calf sold for beef. Balanced: a bit of everything.');
     }
     if (k === 'dog') html += field('breed', 'Breed', `<input type="text" id="lf-breed" maxlength="60" value="${esc(d.breed)}" placeholder="e.g. Border Collie">`);
     if (k === 'beef') {
@@ -476,6 +483,7 @@
     }
     if (k === 'processor') { pills.push(esc(words('proc_inspection'))); pills.push(esc(words('proc_species'))); if (d.proc_lead_weeks !== '') pills.push(Number(d.proc_lead_weeks) === 0 ? 'Taking animals now' : `Booking ${esc(d.proc_lead_weeks)} weeks out`); if (d.proc_haul) pills.push('Picks up live animals'); }
     if (d.breed) pills.push(esc(d.breed));
+    if (BULL_TYPE_CATS.includes(d.category) && d.bull_type) pills.push(esc((BULL_TYPES.find(b => b[0] === d.bull_type) || ['', d.bull_type])[1]) + ' bull');
     if (!NO_QTY.includes(k) && Number(d.quantity) > 1) pills.push(`${esc(d.quantity)} ${k === 'livestock' ? 'head' : ''}`.trim());
     if (d.weight_lbs) pills.push(`${Number(d.weight_lbs).toLocaleString()} lb avg`);
     if (d.age_value) pills.push(`${esc(d.age_value)} ${d.age_unit}`);
@@ -510,7 +518,7 @@
     const d = S.data;
     const bind = (id, key, fn) => { const el = $(id); if (el) el.addEventListener('input', () => { d[key] = fn ? fn(el.value) : el.value; saveDraft(); }); if (el && el.tagName === 'SELECT') el.addEventListener('change', () => { d[key] = el.value; saveDraft(); }); };
     if (name === 'details') {
-      bind('lf-title', 'title'); bind('lf-breed', 'breed'); bind('lf-quantity', 'quantity'); bind('lf-weight', 'weight_lbs');
+      bind('lf-title', 'title'); bind('lf-breed', 'breed'); bind('lf-bull_type', 'bull_type'); bind('lf-quantity', 'quantity'); bind('lf-weight', 'weight_lbs');
       bind('lf-age', 'age_value'); bind('lf-age-unit', 'age_unit'); bind('lf-sex', 'sex'); bind('lf-website', 'website_url'); bind('lf-description', 'description');
       bind('lf-rent_term', 'rent_term'); bind('lf-rent_available', 'rent_available'); bind('lf-rent_bse', 'rent_bse'); bind('lf-rent_bse_date', 'rent_bse_date'); bind('lf-rent_cows', 'rent_cows');
       bind('lf-farm_name', 'farm_name'); bind('lf-proc_lead_weeks', 'proc_lead_weeks'); bind('lf-proc_capacity', 'proc_capacity');
@@ -703,6 +711,7 @@
     const p = {
       category: d.category, title: d.title.trim(), description: d.description.trim(),
       breed: (k === 'livestock' || k === 'genetics' || k === 'dog' || k === 'rental') ? d.breed : '',
+      bull_type: BULL_TYPE_CATS.includes(d.category) ? (d.bull_type || '') : '',
       quantity: NO_QTY.includes(k) ? '1' : String(parseInt(d.quantity) || 1),
       weight_lbs: k === 'livestock' ? d.weight_lbs : '', age_months: (k === 'livestock' || k === 'dog' || k === 'rental') ? age : '',
       sex: (k === 'livestock' || k === 'rental') ? (AUTO_SEX[d.category] || d.sex || '') : '',
