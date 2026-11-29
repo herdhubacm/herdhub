@@ -1588,7 +1588,7 @@ header.scrolled{background:rgba(10,10,10,.92)!important;backdrop-filter:blur(12p
     <div style="position:relative;min-height:400px">
     <div id="listings-list-view">
     <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:24px;align-items:center;width:100%">
-      <select id="f-category" onchange="loadListings()" aria-label="Filter by category" style="padding:8px 12px;border:1.5px solid var(--light-tan);border-radius:4px;font-family:'Libre Baskerville',serif;font-size:14px;outline:none">
+      <select id="f-category" onchange="setListingsTitle(this.value);loadListings()" aria-label="Filter by category" style="padding:8px 12px;border:1.5px solid var(--light-tan);border-radius:4px;font-family:'Libre Baskerville',serif;font-size:14px;outline:none">
         <option value="">All Categories</option>
         <optgroup label="🐄 Cattle">
           <option value="bulls">Bulls</option>
@@ -4357,11 +4357,17 @@ async function showFeaturedEquipAll() {
 function filterCategory(cat, label) {
   showPage('listings');
   document.getElementById('f-category').value = cat;
+  setListingsTitle(cat, label);
+  loadListings();
+}
+// Heading for a category; also called when the buyer switches category in the dropdown.
+function setListingsTitle(cat, label) {
+  const el = document.getElementById('listings-title');
+  if (!cat) { el.innerHTML = 'All <span>Listings</span>'; return; }
   const heading = escHtml(label || fmtCat(cat));
   // Farm to Table categories read "Buy Beef / Farm to Table" rather than "Buy Beef Listings"
   const tail = (cat === 'farm_to_table' || cat === 'processors') ? 'Farm to Table' : 'Listings';
-  document.getElementById('listings-title').innerHTML = `${heading} <span>${tail}</span>`;
-  loadListings();
+  el.innerHTML = `${heading} <span>${tail}</span>`;
 }
 function filterState(state) {
   showPage('listings');
