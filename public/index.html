@@ -368,7 +368,8 @@ input[type=search]::-webkit-search-cancel-button,input[type=search]::-webkit-sea
 .sidebar-right-card .sidebar-ad-sub{color:rgba(245,239,224,.45)}
 /* FTF scroll */
 .f-f2t{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:-12px 0 20px}
-.f-f2t select{padding:8px 12px;border:1.5px solid var(--light-tan);border-radius:4px;font-size:13px;background:#fff;max-width:100%}
+.f-f2t select,.f-f2t input[type=search]{padding:8px 12px;border:1.5px solid var(--light-tan);border-radius:4px;font-size:13px;background:#fff;max-width:100%}
+.f-f2t input[type=search]{width:170px;outline:none}
 .f-f2t label{display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
 .ftf-row-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
 .ftf-row-title{font-family:'Inter',sans-serif;font-size:11px;font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:var(--tan)}
@@ -793,6 +794,18 @@ header.scrolled{background:rgba(10,10,10,.92)!important;backdrop-filter:blur(12p
           <a class="hcs-see-all" style="color:var(--tan)" data-action="category" data-cat="processors" data-label="Processors and Lockers">See All →</a>
         </div>
         <div class="ftf-scroll-track" id="proc-scroll-track">
+          <div class="loading" style="color:var(--tan);font-size:12px">Loading…</div>
+        </div>
+      </div>
+
+      <!-- BULLS FOR RENT -->
+      <div style="background:var(--dark-brown);padding:16px 16px 20px;border-top:1px solid rgba(196,160,96,.18)">
+        <div style="font-family:'Inter',sans-serif;font-size:9px;letter-spacing:.25em;text-transform:uppercase;color:var(--sage);margin-bottom:5px">Lease a Herd Sire</div>
+        <div class="ftf-row-head">
+          <div style="font-family:'Libre Baskerville',serif;font-size:16px;font-weight:900;color:var(--cream)">🐂 Bulls for Rent</div>
+          <a class="hcs-see-all" style="color:var(--tan)" data-action="category" data-cat="bull_rental" data-label="Bulls for Rent">See All →</a>
+        </div>
+        <div class="ftf-scroll-track" id="rent-scroll-track">
           <div class="loading" style="color:var(--tan);font-size:12px">Loading…</div>
         </div>
       </div>
@@ -4179,14 +4192,19 @@ function renderRotationPage(key, gridId, dotsId, countId, page) {
 // ── FTF mini scroll card renderer ──────────────────────
 function renderFtfMiniCard(l) {
   const imgSrc = l.thumb_small || l.thumb;
-  const isProc = l.category === 'processors';
+  const isProc = l.category === 'processors', isRent = l.category === 'bull_rental';
   const imgHtml = imgSrc
     ? `<img src="${escHtml(imgSrc)}" alt="" loading="lazy" onerror="this.style.display='none'">`
-    : `<span style="font-size:24px">${isProc ? '🏭' : '🥩'}</span>`;
-  const badge = l.tier === 'filet' ? '<span class="ftf-mini-badge">Prime</span>' : l.tier === 't_bone' ? '<span class="ftf-mini-badge">Choice</span>' : '';
+    : `<span style="font-size:24px">${isProc ? '🏭' : isRent ? '🐂' : '🥩'}</span>`;
+  const badge = isRent
+    ? (l.tier === 'ribeye' || l.tier === 'sirloin' ? '<span class="ftf-mini-badge">Featured</span>' : '')
+    : l.tier === 'filet' ? '<span class="ftf-mini-badge">Prime</span>' : l.tier === 't_bone' ? '<span class="ftf-mini-badge">Choice</span>' : '';
   const small = (txt, color) => txt ? `<div style="font-size:9px;color:${color};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(txt)}</div>` : '';
   let line1, line2;
-  if (isProc) {
+  if (isRent) {
+    line1 = small([l.breed, RENT_SHORT[l.rent_term]].filter(Boolean).join(' · '), 'rgba(242,232,213,.7)');
+    line2 = small(l.rent_bse === 'passed' ? 'Breeding soundness passed' : '', '#9bb88a');
+  } else if (isProc) {
     line1 = small((l.proc_species || []).slice(0, 3).map(ftfLabel).join(', '), 'rgba(242,232,213,.7)');
     line2 = small((l.proc_inspection || []).map(ftfLabel).join(', '), '#9bb88a');
   } else {
@@ -4196,7 +4214,7 @@ function renderFtfMiniCard(l) {
   return `<div class="ftf-mini-card" onclick="openListing(${Number(l.id)})" onkeydown="if(event.key==='Enter'||event.key===' ')openListing(${Number(l.id)})" tabindex="0" role="button" aria-label="View ${escHtml(l.farm_name || l.title)}">
     <div class="ftf-mini-img">${imgHtml}${badge}</div>
     <div class="ftf-mini-body">
-      <div class="ftf-mini-title">${escHtml(isProc ? l.title : (l.farm_name || l.title))}</div>
+      <div class="ftf-mini-title">${escHtml(isProc || isRent ? l.title : (l.farm_name || l.title))}</div>
       <div class="ftf-mini-loc">📍 ${escHtml(l.city || '')}, ${escHtml(l.state || '')}</div>
       ${line1}${line2}
     </div>
@@ -4210,6 +4228,8 @@ const PLACEHOLDER_PAID = `<div style="grid-column:1/-1;border:2px dashed rgba(13
 const PLACEHOLDER_FTF = `<p style="color:rgba(196,160,96,.5);font-size:13px;padding:8px 0 4px">Sell beef straight from your place: halves, quarters, boxes. Free to list. <span style="cursor:pointer;text-decoration:underline;color:var(--tan)" data-action="modal" data-modal="farm-to-table-listing">List your beef →</span></p>`;
 const PLACEHOLDER_PROC = `<p style="color:rgba(196,160,96,.5);font-size:13px;padding:8px 0 4px">Run a processing plant or locker? Let producers find you. Free to list. <span style="cursor:pointer;text-decoration:underline;color:var(--tan)" data-action="modal" data-modal="processor-listing">List your plant →</span></p>`;
 
+const PLACEHOLDER_RENT = `<p style="color:rgba(196,160,96,.5);font-size:13px;padding:8px 0 4px">Got a bull to lease out for the season? Let your neighbors find him. <span style="cursor:pointer;text-decoration:underline;color:var(--tan)" data-action="modal" data-modal="rental-listing">List your bull →</span></p>`;
+
 // ── Main homepage section loader — each section independent ──
 async function loadHomepageSections() {
   try {
@@ -4222,6 +4242,8 @@ async function loadHomepageSections() {
     if (track) track.innerHTML = d.farmToTable?.length ? d.farmToTable.map(renderFtfMiniCard).join('') : PLACEHOLDER_FTF;
     const procTrack = document.getElementById('proc-scroll-track');
     if (procTrack) procTrack.innerHTML = d.processors?.length ? d.processors.map(renderFtfMiniCard).join('') : PLACEHOLDER_PROC;
+    const rentTrack = document.getElementById('rent-scroll-track');
+    if (rentTrack) rentTrack.innerHTML = d.bullRentals?.length ? d.bullRentals.map(renderFtfMiniCard).join('') : PLACEHOLDER_RENT;
 
     const stakeEl = document.getElementById('tbone-sidebar-listings');
     if (stakeEl) stakeEl.innerHTML = d.stakeholders?.length ? d.stakeholders.map(l => renderSidebarAdCard(l, 'left')).join('') : PLACEHOLDER_PRIME;
@@ -4245,7 +4267,7 @@ async function loadHomepageSections() {
     if (recentGrid) recentGrid.innerHTML = d.recent?.length ? d.recent.map(renderCompactCard).join('') : '<div style="grid-column:1/-1;color:#aaa;padding:20px;text-align:center">No listings yet</div>';
   } catch(e) {
     console.error('Homepage load:', e);
-    ['ftf-scroll-track','proc-scroll-track','tbone-sidebar-listings','filet-sidebar-listings','featured-cattle-grid','featured-equip-grid','recent-listings-grid'].forEach(id => {
+    ['ftf-scroll-track','proc-scroll-track','rent-scroll-track','tbone-sidebar-listings','filet-sidebar-listings','featured-cattle-grid','featured-equip-grid','recent-listings-grid'].forEach(id => {
       const el = document.getElementById(id); if (el && el.querySelector('.loading')) el.innerHTML = '<div style="color:#aaa;text-align:center;padding:16px">Unable to load</div>';
     });
   }
@@ -4371,7 +4393,13 @@ const F2T_FILTER_SETS = {
     ['species', 'Processes', ['beef','hogs','sheep_goats','bison','deer_game','poultry']],
     ['services', 'Service', ['slaughter','mobile_slaughter','cut_wrap','sausage','smoking_curing','dry_aging','vacuum_pack']],
   ],
+  bull_rental: [
+    ['breed', 'Breed', 'text'],
+    ['term', 'Lease', [['season','One season'],['months','By the month'],['year','A full year'],['flexible','Flexible']]],
+    ['hauling', 'Hauling', [['owner_delivers','Owner delivers'],['lessee_hauls','Renter hauls']]],
+  ],
 };
+const RENT_SHORT = { season:'One season', months:'By the month', year:'Full year', flexible:'Flexible lease' };
 function renderF2tFilters(cat) {
   const box = document.getElementById('f-f2t');
   const wg = document.getElementById('f-weight-group');
@@ -4381,7 +4409,9 @@ function renderF2tFilters(cat) {
   box.dataset.cat = cat || '';
   const set = F2T_FILTER_SETS[cat];
   if (!set) { box.hidden = true; box.innerHTML = ''; return; }
-  box.innerHTML = set.map(([key, label, vals]) => `<select id="f-x-${key}" data-f2t="${key}" onchange="loadListings()" aria-label="${label}"><option value="">${label}: any</option>${vals.map(v => `<option value="${v}">${escHtml(ftfLabel(v))}</option>`).join('')}</select>`).join('')
+  box.innerHTML = set.map(([key, label, vals]) => vals === 'text'
+    ? `<input type="search" id="f-x-${key}" data-f2t="${key}" placeholder="${label}, e.g. Angus" aria-label="${label}" autocomplete="off" onkeydown="if(event.key==='Enter')loadListings()" onchange="loadListings()">`
+    : `<select id="f-x-${key}" data-f2t="${key}" onchange="loadListings()" aria-label="${label}"><option value="">${label}: any</option>${vals.map(v => Array.isArray(v) ? `<option value="${v[0]}">${escHtml(v[1])}</option>` : `<option value="${v}">${escHtml(ftfLabel(v))}</option>`).join('')}</select>`).join('')
     + (cat === 'processors' ? `<label><input type="checkbox" id="f-x-haul" data-f2t="haul" onchange="loadListings()"> Picks up live animals</label>` : '');
   box.hidden = false;
 }
@@ -5098,6 +5128,7 @@ function openModal(id) {
   if (id === 'post-listing') { openListingForm({}); return; }
   if (id === 'farm-to-table-listing') { openListingForm({ category: 'farm_to_table' }); return; }
   if (id === 'processor-listing') { openListingForm({ category: 'processors' }); return; }
+  if (id === 'rental-listing') { openListingForm({ category: 'bull_rental' }); return; }
   // If trying to post a listing but not logged in, show register tab instead
   if (id === 'post-listing' && !authToken) {
     const authEl = document.getElementById('modal-auth');
