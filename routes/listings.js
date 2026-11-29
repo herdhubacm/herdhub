@@ -38,6 +38,9 @@ const OPTIONS = {
 const RENT_TERMS = ['season','months','year','flexible'];
 const RENT_BSE   = ['passed','not_tested'];
 const AVAILABILITY = ['ready_now','seasonal','pre_order','sold_out'];
+// What kind of bull he is: the seller's own pick, only on these categories
+const BULL_TYPES = ['calving_ease','maternal','terminal','balanced'];
+const BULL_TYPE_CATS = ['bulls','bull_rental'];
 const OPTION_WORDS = {
   farm_proteins: 'what you sell', farm_product_forms: 'how you sell it', farm_production_methods: 'how it is raised',
   farm_processing: 'where it is processed', farm_delivery: 'how buyers get it',
@@ -157,6 +160,10 @@ function listingExtras(b) {
     out.rent_cows = v;
   }
   if (has('rent_ack')) out.rent_ack = b.rent_ack === true || b.rent_ack === 'true';
+  if (has('bull_type')) {
+    if (b.bull_type && !BULL_TYPES.includes(b.bull_type)) return { error: 'Pick what kind of bull he is from the list, or leave it blank.' };
+    out.bull_type = b.bull_type || null;
+  }
   return out;
 }
 
@@ -281,6 +288,10 @@ router.get('/', optionalAuth, async (req, res) => {
       const terms = String(req.query.term).split(',').map(v => v.trim()).filter(v => RENT_TERMS.includes(v));
       if (terms.length) { conditions.push(`l.rent_term = ANY($${p}::text[])`); params.push(terms); p++; }
     }
+    if (req.query.bull_type) {
+      const bt = String(req.query.bull_type).split(',').map(v => v.trim()).filter(v => BULL_TYPES.includes(v));
+      if (bt.length) { conditions.push(`l.bull_type = ANY($${p}::text[])`); params.push(bt); p++; }
+    }
     if (req.query.hauling) {
       const hv = String(req.query.hauling).split(',').map(v => v.trim()).filter(v => OPTIONS.rent_delivery.includes(v));
       if (hv.length) { conditions.push(`l.rent_delivery && $${p}::text[]`); params.push(hv); p++; }
@@ -311,7 +322,7 @@ router.get('/', optionalAuth, async (req, res) => {
                 l.views, l.created_at, l.lat, l.lng,
                 l.farm_name, l.farm_proteins, l.farm_production_methods,
                 l.proc_inspection, l.proc_species, l.proc_lead_weeks,
-                l.rent_term, l.rent_bse, l.rent_delivery,
+                l.rent_term, l.rent_bse, l.rent_delivery, l.bull_type,
                 u.name AS seller_name, u.is_verified AS seller_verified,
                 (SELECT url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb,
                 (SELECT thumb_url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb_small
@@ -542,7 +553,7 @@ router.get('/homepage', async (_req, res) => {
       Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('equipment','trailers','chutes_pens')", 8),
       query(`SELECT ${SECTION_COLS_FULL}, l.farm_name, l.farm_proteins, l.farm_production_methods, l.farm_operation_size FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='farm_to_table' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL}, l.proc_inspection, l.proc_species, l.proc_lead_weeks, l.proc_haul FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='processors' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
-      query(`SELECT ${SECTION_COLS_FULL}, l.rent_term, l.rent_bse, l.rent_delivery FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='bull_rental' AND ${ACTIVE} ORDER BY ${RENT_ORDER} LIMIT 12`),
+      query(`SELECT ${SECTION_COLS_FULL}, l.rent_term, l.rent_bse, l.rent_delivery, l.bull_type FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='bull_rental' AND ${ACTIVE} ORDER BY ${RENT_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.status='active' AND NOT (l.category IN ('farm_to_table','processors') AND l.tier IN ('filet','t_bone')) ORDER BY l.created_at DESC LIMIT 12`),
     ]);
 
@@ -743,10 +754,10 @@ router.post('/', authenticateToken, requireVerifiedEmail, upload.array('photos',
           farm_tours, farm_operation_size, farm_years,
           status, launch_promo, awaiting_approval, contact_pref,
           proc_inspection, proc_species, proc_services, proc_lead_weeks, proc_haul, proc_capacity,
-          rent_term, rent_bse, rent_bse_date, rent_cows, rent_available, rent_delivery, rent_ack_at)
+          rent_term, rent_bse, rent_bse_date, rent_cows, rent_available, rent_delivery, rent_ack_at, bull_type)
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,
                $21,$22,$23,$24,$25,$26,$27,$28,$29,$30,$31,$32,$33,$34,$35,$36,$37,$38,$39,
-               $40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56)
+               $40,$41,$42,$43,$44,$45,$46,$47,$48,$49,$50,$51,$52,$53,$54,$55,$56,$57)
        RETURNING id`,
       [
         req.user.id, sanitizeText(title, MAX_TITLE_LEN), sanitizeText(description, MAX_DESC_LEN), category,
@@ -780,6 +791,7 @@ router.post('/', authenticateToken, requireVerifiedEmail, upload.array('photos',
         extra.proc_lead_weeks ?? null, extra.proc_haul === true, extra.proc_capacity ?? null,
         extra.rent_term ?? null, extra.rent_bse ?? null, extra.rent_bse_date ?? null, extra.rent_cows ?? null,
         extra.rent_available ?? null, extra.rent_delivery ?? null, category === 'bull_rental' ? new Date() : null,
+        BULL_TYPE_CATS.includes(category) ? (extra.bull_type ?? null) : null,
       ]
     );
     const listingId = rows[0].id;
@@ -959,6 +971,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
            farm_deposit_amount=$28, farm_deposit_required=$29,
            proc_inspection=$30, proc_species=$31, proc_services=$32, proc_lead_weeks=$33, proc_haul=$34, proc_capacity=$35,
            rent_term=$36, rent_bse=$37, rent_bse_date=$38, rent_cows=$39, rent_available=$40, rent_delivery=$41,
+           bull_type=$42,
            updated_at=NOW()
        WHERE id=$12`,
       [
@@ -976,6 +989,7 @@ router.put('/:id', authenticateToken, async (req, res) => {
             'farm_availability','farm_harvest_date','farm_deposit_amount'].map(k => merged[k]), merged.farm_deposit_required === true,
         merged.proc_inspection, merged.proc_species, merged.proc_services, merged.proc_lead_weeks, merged.proc_haul === true, merged.proc_capacity,
         merged.rent_term, merged.rent_bse, merged.rent_bse_date, merged.rent_cows, merged.rent_available, merged.rent_delivery,
+        BULL_TYPE_CATS.includes(newCat) ? keep('bull_type') : null,
       ]
     );
     if (global.apiCache?.clearListingCache) global.apiCache.clearListingCache();

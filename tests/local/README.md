@@ -29,6 +29,7 @@ node -e "const {Pool}=require('pg');const p=new Pool({connectionString:'postgres
 | `test-f2t.js` | Buy Beef and Processors: fields, required picks, plans, editing, renew |
 | `test-f2t2.js` | Farm to Table homepage rows, Prime placement, Recent Listings, browse filters |
 | `test-rent.js` | Bulls for Rent: the acknowledgment on posting and inquiring, fields, editing, lease template |
+| `test-bulltype.js` | Bull type on Bulls and Bulls for Rent: saving, editing, other categories ignored, browse filter |
 | `test-rent2.js` | Bulls for Rent homepage row (Ribeye, then Sirloin first) and browse filters: breed, lease length, hauling, state |
 
 `test-f2t2.js` and `test-rent2.js` check the homepage, which the server caches for 5 minutes: restart the server before each.

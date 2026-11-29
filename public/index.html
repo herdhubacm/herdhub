@@ -4202,7 +4202,7 @@ function renderFtfMiniCard(l) {
   const small = (txt, color) => txt ? `<div style="font-size:9px;color:${color};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(txt)}</div>` : '';
   let line1, line2;
   if (isRent) {
-    line1 = small([l.breed, RENT_SHORT[l.rent_term]].filter(Boolean).join(' · '), 'rgba(242,232,213,.7)');
+    line1 = small([l.breed, BULL_TYPE_WORDS[l.bull_type], RENT_SHORT[l.rent_term]].filter(Boolean).join(' · '), 'rgba(242,232,213,.7)');
     line2 = small(l.rent_bse === 'passed' ? 'Breeding soundness passed' : '', '#9bb88a');
   } else if (isProc) {
     line1 = small((l.proc_species || []).slice(0, 3).map(ftfLabel).join(', '), 'rgba(242,232,213,.7)');
@@ -4294,7 +4294,7 @@ function renderListingCard(l, darkBg) {
       <div class="listing-body">
         <div class="listing-cat">${catEmoji(l.category)} ${fmtCat(l.category)}</div>
         <div class="listing-title">${escHtml(l.title)}</div>
-        <div class="listing-details">${[l.breed, l.seller_name].filter(Boolean).map(escHtml).join(' · ')}</div>
+        <div class="listing-details">${[l.breed, BULL_TYPE_WORDS[l.bull_type] && BULL_TYPE_WORDS[l.bull_type] + ' bull', l.seller_name].filter(Boolean).map(escHtml).join(' · ')}</div>
         <div class="listing-footer"><div class="listing-price">${price}</div><div class="listing-location">📍 ${escHtml(l.city||'')}, ${escHtml(l.state||'')}</div></div>
       </div>
     </div>`;
@@ -4393,17 +4393,23 @@ const F2T_FILTER_SETS = {
     ['species', 'Processes', ['beef','hogs','sheep_goats','bison','deer_game','poultry']],
     ['services', 'Service', ['slaughter','mobile_slaughter','cut_wrap','sausage','smoking_curing','dry_aging','vacuum_pack']],
   ],
+  bulls: [
+    ['bull_type', 'Bull type', [['calving_ease','Calving ease (heifers)'],['maternal','Maternal'],['terminal','Terminal'],['balanced','Balanced']]],
+  ],
   bull_rental: [
     ['breed', 'Breed', 'text'],
+    ['bull_type', 'Bull type', [['calving_ease','Calving ease (heifers)'],['maternal','Maternal'],['terminal','Terminal'],['balanced','Balanced']]],
     ['term', 'Lease', [['season','One season'],['months','By the month'],['year','A full year'],['flexible','Flexible']]],
     ['hauling', 'Hauling', [['owner_delivers','Owner delivers'],['lessee_hauls','Renter hauls']]],
   ],
 };
 const RENT_SHORT = { season:'One season', months:'By the month', year:'Full year', flexible:'Flexible lease' };
+const BULL_TYPE_WORDS = { calving_ease:'Calving ease', maternal:'Maternal', terminal:'Terminal', balanced:'Balanced' };
+const NO_WEIGHT_FILTER = ['farm_to_table', 'processors', 'bull_rental'];
 function renderF2tFilters(cat) {
   const box = document.getElementById('f-f2t');
   const wg = document.getElementById('f-weight-group');
-  if (wg) wg.style.display = F2T_FILTER_SETS[cat] ? 'none' : 'flex';
+  if (wg) wg.style.display = NO_WEIGHT_FILTER.includes(cat) ? 'none' : 'flex';
   if (!box) return;
   if (box.dataset.cat === (cat || '')) return;
   box.dataset.cat = cat || '';
@@ -4625,6 +4631,7 @@ async function openListing(id) {
     const sexTxt = {bull:'Bulls',cow:'Cows',heifer:'Heifers',steer:'Steers',calf:'Calves'}[l.sex] || '';
     const pills = [
       l.breed       && pill('🐄 ' + escHtml(l.breed)),
+      BULL_TYPE_WORDS[l.bull_type] && pill("🐂 Seller's pick: " + BULL_TYPE_WORDS[l.bull_type] + ' bull'),
       l.quantity > 1 && pill((/^(embryos|semen|equipment|trailers|chutes_pens|feed_hay|working_dogs)$/.test(l.category) ? 'Qty: ' : 'Head: ') + escHtml(l.quantity)),
       l.weight_lbs   && pill(Number(l.weight_lbs).toLocaleString() + ' lb avg'),
       ageTxt         && pill('Age: ' + ageTxt),
@@ -7192,6 +7199,6 @@ function dismissPWABanner() {
 }
 </script>
 
-<script src="/listing-form.js?v=6"></script>
+<script src="/listing-form.js?v=7"></script>
 </body>
 </html>
