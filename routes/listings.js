@@ -309,7 +309,8 @@ router.get('/', optionalAuth, async (req, res) => {
       weight_asc:   'l.weight_lbs ASC NULLS LAST',
       weight_desc:  'l.weight_lbs DESC NULLS LAST',
     };
-    const order  = tsRank + (orderMap[sort] || orderMap.featured);
+    // Sample listings always sort after real ones, whatever the sort
+    const order  = 'l.is_sample, ' + tsRank + (orderMap[sort] || orderMap.featured);
     const safeLimit  = Math.min(Math.max(1, parseInt(limit)  || 24), 500); // max 500 per request (map needs higher limit)
     const safePage   = Math.max(1, parseInt(page) || 1);
     const offset = (safePage - 1) * safeLimit;
@@ -322,7 +323,7 @@ router.get('/', optionalAuth, async (req, res) => {
                 l.views, l.created_at, l.lat, l.lng,
                 l.farm_name, l.farm_proteins, l.farm_production_methods,
                 l.proc_inspection, l.proc_species, l.proc_lead_weeks,
-                l.rent_term, l.rent_bse, l.rent_delivery, l.bull_type,
+                l.rent_term, l.rent_bse, l.rent_delivery, l.bull_type, l.is_sample,
                 u.name AS seller_name, u.is_verified AS seller_verified,
                 (SELECT url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb,
                 (SELECT thumb_url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb_small
@@ -350,7 +351,7 @@ router.get('/', optionalAuth, async (req, res) => {
 router.get('/featured', async (_req, res) => {
   try {
     const cols = `l.id, l.title, l.category, l.breed, l.price, l.price_type,
-              l.quantity, l.state, l.city, l.tier, l.is_featured, l.created_at,
+              l.quantity, l.state, l.city, l.tier, l.is_featured, l.created_at, l.is_sample,
               u.name AS seller_name, u.is_verified AS seller_verified,
               (SELECT url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb,
               (SELECT thumb_url FROM listing_photos WHERE listing_id=l.id ORDER BY sort_order LIMIT 1) AS thumb_small`;
@@ -358,13 +359,13 @@ router.get('/featured', async (_req, res) => {
     let { rows } = await query(
       `SELECT ${cols} FROM listings l JOIN users u ON u.id = l.user_id
        WHERE l.status = 'active' AND (l.is_featured = TRUE OR l.tier IN ('t_bone','filet','ribeye'))
-       ORDER BY l.created_at DESC LIMIT 12`
+       ORDER BY l.is_sample, l.created_at DESC LIMIT 12`
     );
     // Fallback: newest active listings
     if (!rows.length) {
       ({ rows } = await query(
         `SELECT ${cols} FROM listings l JOIN users u ON u.id = l.user_id
-         WHERE l.status = 'active' ORDER BY l.created_at DESC LIMIT 12`
+         WHERE l.status = 'active' ORDER BY l.is_sample, l.created_at DESC LIMIT 12`
       ));
     }
     res.json(rows);
@@ -377,9 +378,9 @@ router.get('/featured', async (_req, res) => {
 router.get('/stats', async (_req, res) => {
   try {
     const [totalRes, catRes, stateRes] = await Promise.all([
-      query(`SELECT COUNT(*) FROM listings WHERE status = 'active'`),
-      query(`SELECT category, COUNT(*) AS c FROM listings WHERE status='active' GROUP BY category ORDER BY c DESC`),
-      query(`SELECT state, COUNT(*) AS c FROM listings WHERE status='active' GROUP BY state ORDER BY c DESC LIMIT 15`),
+      query(`SELECT COUNT(*) FROM listings WHERE status = 'active' AND NOT is_sample`),
+      query(`SELECT category, COUNT(*) AS c FROM listings WHERE status='active' AND NOT is_sample GROUP BY category ORDER BY c DESC`),
+      query(`SELECT state, COUNT(*) AS c FROM listings WHERE status='active' AND NOT is_sample GROUP BY state ORDER BY c DESC LIMIT 15`),
     ]);
     res.json({
       total_active: parseInt(totalRes.rows[0].count),
@@ -525,7 +526,7 @@ router.get('/recent-sales', async (req, res) => {
 // ── Homepage section endpoints (MUST be before /:id) ──
 
 const SECTION_COLS = `l.id, l.title, l.category, l.breed, l.price, l.price_type,
-  l.quantity, l.state, l.city, l.tier, l.is_featured, l.created_at,
+  l.quantity, l.state, l.city, l.tier, l.is_featured, l.created_at, l.is_sample,
   u.name AS seller_name, u.is_verified AS seller_verified,`;
 
 const SECTION_COLS_FULL = SECTION_COLS + `
@@ -539,22 +540,23 @@ router.get('/homepage', async (_req, res) => {
     if (getCached) { const c = getCached('homepage-all'); if (c) { res.set('Cache-Control', 'no-cache'); return res.json(c); } }
 
     const ACTIVE = "l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW())";
-    const Q = (where, limit) => query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE ${where} AND ${ACTIVE} ORDER BY RANDOM() LIMIT ${limit}`);
+    const Q = (where, limit) => query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE ${where} AND ${ACTIVE} ORDER BY l.is_sample, RANDOM() LIMIT ${limit}`);
 
     // Farm to Table rows: Prime first, then Choice, then the rest in a fresh order each time
-    const F2T_ORDER = `CASE l.tier WHEN 'filet' THEN 0 WHEN 't_bone' THEN 1 ELSE 2 END, RANDOM()`;
+    const F2T_ORDER = `l.is_sample, CASE l.tier WHEN 'filet' THEN 0 WHEN 't_bone' THEN 1 ELSE 2 END, RANDOM()`;
     // Bulls for Rent row: Ribeye first, then Sirloin, then the rest in a fresh order each time
-    const RENT_ORDER = `CASE l.tier WHEN 'ribeye' THEN 0 WHEN 'sirloin' THEN 1 ELSE 2 END, RANDOM()`;
+    const RENT_ORDER = `l.is_sample, CASE l.tier WHEN 'ribeye' THEN 0 WHEN 'sirloin' THEN 1 ELSE 2 END, RANDOM()`;
     const [stakeholders, featuredAds, featuredCattle, featuredEquipment, farmToTable, processors, bullRentals, recent] = await Promise.all([
       // Steakholders and Featured Ads show every live placement; the side columns grow to fit
-      Q("l.tier='filet'", 100),
-      Q("l.tier='t_bone'", 100),
+      // Paid ad placements never hold sample listings
+      Q("l.tier='filet' AND NOT l.is_sample", 100),
+      Q("l.tier='t_bone' AND NOT l.is_sample", 100),
       Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('bulls','bred_heifers','bred_cows','open_heifers','open_cows','cow_calf_pairs','feeder_stocker','showstock','dairy','bottle_calves','beef_cattle','fat_cattle','embryos','semen','full_herd','bull_rental')", 15),
       Q("l.tier IN ('sirloin','ribeye') AND l.category IN ('equipment','trailers','chutes_pens')", 8),
       query(`SELECT ${SECTION_COLS_FULL}, l.farm_name, l.farm_proteins, l.farm_production_methods, l.farm_operation_size FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='farm_to_table' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL}, l.proc_inspection, l.proc_species, l.proc_lead_weeks, l.proc_haul FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='processors' AND ${ACTIVE} ORDER BY ${F2T_ORDER} LIMIT 12`),
       query(`SELECT ${SECTION_COLS_FULL}, l.rent_term, l.rent_bse, l.rent_delivery, l.bull_type FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='bull_rental' AND ${ACTIVE} ORDER BY ${RENT_ORDER} LIMIT 12`),
-      query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.status='active' AND NOT (l.category IN ('farm_to_table','processors') AND l.tier IN ('filet','t_bone')) ORDER BY l.created_at DESC LIMIT 12`),
+      query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.status='active' AND NOT (l.category IN ('farm_to_table','processors') AND l.tier IN ('filet','t_bone')) ORDER BY l.is_sample, l.created_at DESC LIMIT 12`),
     ]);
 
     const result = {
@@ -578,31 +580,31 @@ router.get('/homepage', async (_req, res) => {
 });
 
 router.get('/stakeholders', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier='filet' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 100`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier='filet' AND NOT l.is_sample AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 100`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 router.get('/featured-ads', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier='t_bone' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 100`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier='t_bone' AND NOT l.is_sample AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 100`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 router.get('/farm-to-table', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL}, l.farm_name, l.farm_proteins, l.farm_production_methods, l.farm_operation_size FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='farm_to_table' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 8`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL}, l.farm_name, l.farm_proteins, l.farm_production_methods, l.farm_operation_size FROM listings l JOIN users u ON u.id=l.user_id WHERE l.category='farm_to_table' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 8`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 router.get('/featured-cattle', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category IN ('bulls','bred_heifers','bred_cows','open_heifers','open_cows','cow_calf_pairs','feeder_stocker','showstock','dairy','bottle_calves','beef_cattle','fat_cattle','embryos','semen','full_herd') AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 15`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category IN ('bulls','bred_heifers','bred_cows','open_heifers','open_cows','cow_calf_pairs','feeder_stocker','showstock','dairy','bottle_calves','beef_cattle','fat_cattle','embryos','semen','full_herd') AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 15`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 router.get('/featured-equipment', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category IN ('equipment','trailers','chutes_pens') AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 8`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category IN ('equipment','trailers','chutes_pens') AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 8`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 router.get('/working-dogs', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category='working_dogs' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 6`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category='working_dogs' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 6`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 router.get('/hay-feed', async (_req, res) => {
-  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category='feed_hay' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY RANDOM() LIMIT 6`); res.json(rows); }
+  try { const { rows } = await query(`SELECT ${SECTION_COLS_FULL} FROM listings l JOIN users u ON u.id=l.user_id WHERE l.tier IN ('sirloin','ribeye') AND l.category='feed_hay' AND l.status='active' AND (l.expires_at IS NULL OR l.expires_at>NOW()) ORDER BY l.is_sample, RANDOM() LIMIT 6`); res.json(rows); }
   catch (e) { res.json([]); }
 });
 
@@ -663,7 +665,7 @@ router.get('/:id', optionalAuth, async (req, res) => {
       const { rows: contactRows } = await query(
         'SELECT phone FROM users WHERE id=$1', [listing.user_id]
       );
-      if (mayContact && contactRows.length && listing.contact_pref !== 'message') listing.seller_phone = contactRows[0].phone;
+      if (mayContact && !listing.is_sample && contactRows.length && listing.contact_pref !== 'message') listing.seller_phone = contactRows[0].phone;
       const { rows: saved } = await query(
         'SELECT 1 FROM saved_listings WHERE user_id=$1 AND listing_id=$2',
         [req.user.id, id]
@@ -1228,15 +1230,18 @@ router.post('/:id/save', authenticateToken, async (req, res) => {
   }
 });
 
+const SAMPLE_NO_CONTACT = 'This is a sample listing that shows how Herd Hub works. There is no seller to contact.';
+
 // ── POST /api/listings/:id/rent-ack ── a buyer checks the Bulls for Rent box before contacting
 router.post('/:id/rent-ack', authenticateToken, async (req, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ error: 'Invalid listing ID' });
     const { rows } = await query(
-      `SELECT l.id, l.category, l.contact_pref, u.phone FROM listings l JOIN users u ON u.id=l.user_id
+      `SELECT l.id, l.category, l.contact_pref, l.is_sample, u.phone FROM listings l JOIN users u ON u.id=l.user_id
         WHERE l.id=$1 AND l.status='active' AND l.deleted_at IS NULL`, [id]);
     if (!rows.length) return res.status(404).json({ error: 'Listing not found' });
+    if (rows[0].is_sample) return res.status(400).json({ error: SAMPLE_NO_CONTACT, code: 'SAMPLE' });
     if (rows[0].category !== 'bull_rental') return res.status(400).json({ error: 'Only Bulls for Rent listings need this.' });
     await query('INSERT INTO rental_acks (listing_id, user_id) VALUES ($1,$2) ON CONFLICT DO NOTHING', [id, req.user.id]);
     res.json({ ok: true, seller_phone: rows[0].contact_pref !== 'message' ? rows[0].phone : null });
@@ -1253,9 +1258,10 @@ router.post('/:id/contact', authenticateToken, async (req, res) => {
     if (!body) return res.status(400).json({ error: 'Message body required' });
 
     const { rows } = await query(
-      'SELECT user_id, title, category FROM listings WHERE id=$1', [req.params.id]
+      'SELECT user_id, title, category, is_sample FROM listings WHERE id=$1', [req.params.id]
     );
     if (!rows.length) return res.status(404).json({ error: 'Listing not found' });
+    if (rows[0].is_sample) return res.status(400).json({ error: SAMPLE_NO_CONTACT, code: 'SAMPLE' });
     if (rows[0].category === 'bull_rental' && String(rows[0].user_id) !== String(req.user.id)) {
       const { rows: ack } = await query('SELECT 1 FROM rental_acks WHERE listing_id=$1 AND user_id=$2', [req.params.id, req.user.id]);
       if (!ack.length) return res.status(400).json({ error: 'Check the Bulls for Rent box first: rented bulls are between the lessee and the lessor.', code: 'RENT_ACK' });

@@ -33,11 +33,12 @@ router.get('/stats', async (_req, res) => {
   try {
     const [listings, users, messages, revenue, recentListings, topCategories, topStates, lotSales, verifications] = await Promise.all([
       query(`SELECT
-        COUNT(*) FILTER (WHERE status='active')  AS active,
-        COUNT(*) FILTER (WHERE status='expired') AS expired,
-        COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours') AS today,
-        COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')  AS this_week,
-        COUNT(*) AS total
+        COUNT(*) FILTER (WHERE status='active' AND NOT is_sample)  AS active,
+        COUNT(*) FILTER (WHERE status='expired' AND NOT is_sample) AS expired,
+        COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '24 hours' AND NOT is_sample) AS today,
+        COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days' AND NOT is_sample)  AS this_week,
+        COUNT(*) FILTER (WHERE NOT is_sample) AS total,
+        COUNT(*) FILTER (WHERE is_sample) AS samples
        FROM listings`),
       query(`SELECT
         COUNT(*) AS total,
@@ -58,12 +59,13 @@ router.get('/stats', async (_req, res) => {
       query(`SELECT l.id, l.title, l.category, l.state, l.tier, l.status,
               l.created_at, u.name AS seller_name, u.email AS seller_email
              FROM listings l JOIN users u ON u.id = l.user_id
+             WHERE NOT l.is_sample
              ORDER BY l.created_at DESC LIMIT 10`),
       query(`SELECT category, COUNT(*) AS count
-             FROM listings WHERE status='active'
+             FROM listings WHERE status='active' AND NOT is_sample
              GROUP BY category ORDER BY count DESC LIMIT 8`),
       query(`SELECT state, COUNT(*) AS count
-             FROM listings WHERE status='active' AND state IS NOT NULL
+             FROM listings WHERE status='active' AND state IS NOT NULL AND NOT is_sample
              GROUP BY state ORDER BY count DESC LIMIT 10`),
       query(`SELECT
         COUNT(*) AS total,
@@ -136,6 +138,34 @@ router.get('/listings', async (req, res) => {
   } catch (err) {
     console.error('Admin listings error:', err);
     res.status(500).json({ error: 'Could not load listings' });
+  }
+});
+
+// ── Sample listings (services/samples.js) ─────────────
+// GET preview: what a load would add, nothing written. POST load: adds them (refuses if already
+// loaded). POST remove: deletes every sample listing and its photos; real listings untouched.
+router.get('/samples/preview', async (_req, res) => {
+  try { res.json(await require('../services/samples').preview()); }
+  catch (err) { console.error('Admin samples preview error:', err); res.status(500).json({ error: 'Could not read the sample plan' }); }
+});
+router.post('/samples/load', async (_req, res) => {
+  try {
+    const r = await require('../services/samples').load();
+    console.log(`🧪  Admin loaded ${r.loaded} sample listing(s), ${r.photos} photo(s)`);
+    res.json(r);
+  } catch (err) {
+    console.error('Admin samples load error:', err.message);
+    res.status(err.status || 500).json({ error: err.message || 'Could not load the sample listings' });
+  }
+});
+router.post('/samples/remove', async (_req, res) => {
+  try {
+    const r = await require('../services/samples').remove();
+    console.log(`🗑️  Admin removed ${r.removed} sample listing(s)`);
+    res.json(r);
+  } catch (err) {
+    console.error('Admin remove samples error:', err);
+    res.status(500).json({ error: 'Could not remove the sample listings' });
   }
 });
 
@@ -726,7 +756,7 @@ router.get('/featured', async (req, res) => {
              u.name AS seller_name, u.email AS seller_email
       FROM listings l JOIN users u ON l.user_id=u.id
       ${where} ORDER BY l.is_featured DESC, l.created_at DESC LIMIT 200`, params);
-    const { rows: countRows } = await query("SELECT COUNT(*) AS c FROM listings WHERE is_featured=true AND status='active'");
+    const { rows: countRows } = await query("SELECT COUNT(*) AS c FROM listings WHERE is_featured=true AND status='active' AND NOT is_sample");
     res.json({ listings: rows, featured_count: parseInt(countRows[0]?.c || 0) });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });

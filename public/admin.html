@@ -202,6 +202,7 @@ tr:hover td{background:rgba(255,255,255,.02)}
           <div class="stat-card gold"><div class="label">Lot Sales</div><div class="value" id="s-lots">—</div><div class="sub" id="s-lots-sub">— active · — bids</div></div>
           <div class="stat-card rust"><div class="label">Unread Messages</div><div class="value" id="s-unread">—</div><div class="sub">Support inbox</div></div>
           <div class="stat-card" style="border-left:3px solid var(--gold)"><div class="label">Paid Listings</div><div class="value" id="s-paid">—</div><div class="sub" id="s-tier-breakdown">Ribeye / Filet / T-Bone</div></div>
+          <div class="stat-card" id="s-samples-card" style="border-left:3px solid #9a8f80"><div class="label">Sample Listings</div><div class="value" id="s-samples">0</div><div class="sub">Not counted above.<br><button class="btn btn-primary" id="s-samples-load" style="margin-top:6px" onclick="loadSamples()">Load sample listings</button><button class="btn btn-danger" id="s-samples-remove" style="margin-top:6px;display:none" onclick="removeSamples()">Remove all sample listings</button></div></div>
           <div class="stat-card" id="s-verify-card" style="border-left:3px solid var(--red);display:none"><div class="label">Pending Verifications</div><div class="value" id="s-verify-count">0</div><div class="sub"><a href="javascript:void(0)" onclick="switchPanel('verifications')" style="color:var(--rust-light)">Review now →</a></div></div>
         </div>
 
@@ -998,6 +999,39 @@ function switchPanel(name) {
 }
 
 // ── Dashboard ─────────────────────────────────────────
+// Shows what would be added, then loads the labeled sample listings on a yes
+async function loadSamples() {
+  const btn = document.getElementById('s-samples-load');
+  try {
+    const r = await fetch(`${API}/api/admin/samples/preview`, { headers: { Authorization: `Bearer ${token}` } });
+    const p = await r.json();
+    if (!r.ok) throw new Error(p.error || 'Failed');
+    if (p.loaded) return showToast(`${p.loaded} sample listings are already loaded`);
+    const cats = Object.entries(p.by_category).map(([c, n]) => `${c.replace(/_/g, ' ')}: ${n}`).join(', ');
+    if (!confirm(`Add ${p.total} sample listings with ${p.photos} photos, all labeled "Sample listing" under "${p.seller}"?\n\n${cats}\n\nThey can be removed with one button later.`)) return;
+    btn.disabled = true; btn.textContent = 'Loading… (about a minute)';
+    const lr = await fetch(`${API}/api/admin/samples/load`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const d = await lr.json();
+    if (!lr.ok) throw new Error(d.error || 'Failed');
+    showToast(`Loaded ${d.loaded} sample listings`);
+    loadDashboard();
+  } catch (e) { showToast('Could not load the sample listings: ' + e.message); }
+  finally { btn.disabled = false; btn.textContent = 'Load sample listings'; }
+}
+
+// Deletes every listing marked as a sample, with its photos. Real listings are never touched.
+async function removeSamples() {
+  const n = document.getElementById('s-samples').textContent;
+  if (!confirm(`Delete all ${n} sample listings and their photos? Real listings are not touched. This can't be undone.`)) return;
+  try {
+    const r = await fetch(`${API}/api/admin/samples/remove`, { method: 'POST', headers: { Authorization: `Bearer ${token}` } });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || 'Failed');
+    showToast(`Removed ${d.removed} sample listing${d.removed === 1 ? '' : 's'}`);
+    loadDashboard();
+  } catch (e) { showToast('Could not remove the sample listings: ' + e.message); }
+}
+
 async function loadDashboard() {
   try {
     const r = await fetch(`${API}/api/admin/stats`, { headers: { Authorization: `Bearer ${token}` } });
@@ -1011,6 +1045,10 @@ async function loadDashboard() {
     document.getElementById('s-tier-breakdown').textContent =
       `${d.revenue.ribeye_count||0} Ribeye · ${d.revenue.filet_count||0} Choice · ${d.revenue.tbone_count||0} Prime`;
     document.getElementById('s-unread').textContent = d.messages.unread || 0;
+    const samples = parseInt(d.listings.samples || 0);
+    document.getElementById('s-samples').textContent = samples;
+    document.getElementById('s-samples-load').style.display = samples > 0 ? 'none' : '';
+    document.getElementById('s-samples-remove').style.display = samples > 0 ? '' : 'none';
 
     // Lot sales stats
     if (d.lotSales) {
