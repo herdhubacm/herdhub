@@ -414,6 +414,9 @@ input[type=search]::-webkit-search-cancel-button,input[type=search]::-webkit-sea
 .cc-img img{width:100%;height:100%;object-fit:cover;object-position:center top;position:absolute;inset:0}
 .cc-badge{position:absolute;top:5px;left:5px;font-family:'Inter',sans-serif;font-size:8px;letter-spacing:.06em;text-transform:uppercase;padding:2px 5px;border-radius:2px;z-index:1}
 .cc-badge-star{background:var(--gold);color:var(--dark-brown)}
+/* Sample listings: a plain grey tag so nobody mistakes them for paid placement */
+.listing-badge.sample-badge,.cc-badge.sample-badge,.ftf-mini-badge.sample-badge{background:#4a4540;color:#f2e8d5;letter-spacing:.04em}
+.sample-note{background:#f3efe8;border:1px dashed #9a8f80;border-radius:6px;padding:12px 14px;font-size:13px;line-height:1.55;color:#3d3833}
 .cc-badge-new{background:var(--rust);color:white}
 .cc-body{padding:6px 7px 8px}
 .cc-cat{font-family:'Inter',sans-serif;font-size:8px;letter-spacing:.08em;text-transform:uppercase;color:var(--rust);margin-bottom:2px}
@@ -4090,7 +4093,9 @@ function renderCompactCard(l) {
   const isFeatured = l.is_featured || ['t_bone','filet','sirloin','ribeye'].includes(l.tier);
   const isSold = l.status === 'sold';
   const soldRecently = isSold && l.sold_at && (Date.now() - new Date(l.sold_at)) < 7 * 86400000;
-  const badge = soldRecently
+  const badge = l.is_sample
+    ? `<span class="cc-badge sample-badge">Sample</span>`
+    : soldRecently
     ? `<span class="cc-badge" style="background:rgba(0,0,0,.75);color:white;letter-spacing:.05em">SOLD</span>`
     : isFeatured
     ? `<span class="cc-badge cc-badge-star">★</span>`
@@ -4196,7 +4201,8 @@ function renderFtfMiniCard(l) {
   const imgHtml = imgSrc
     ? `<img src="${escHtml(imgSrc)}" alt="" loading="lazy" onerror="this.style.display='none'">`
     : `<span style="font-size:24px">${isProc ? '🏭' : isRent ? '🐂' : '🥩'}</span>`;
-  const badge = isRent
+  const badge = l.is_sample ? '<span class="ftf-mini-badge sample-badge">Sample</span>'
+    : isRent
     ? (l.tier === 'ribeye' || l.tier === 'sirloin' ? '<span class="ftf-mini-badge">Featured</span>' : '')
     : l.tier === 'filet' ? '<span class="ftf-mini-badge">Prime</span>' : l.tier === 't_bone' ? '<span class="ftf-mini-badge">Choice</span>' : '';
   const small = (txt, color) => txt ? `<div style="font-size:9px;color:${color};margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escHtml(txt)}</div>` : '';
@@ -4282,7 +4288,9 @@ function renderListingCard(l, darkBg) {
     ? `<img src="${imgSrc}" alt="${escHtml(l.title)}" loading="lazy" onerror="this.style.display='none'">`
     : `<div style="width:100%;height:100%;background:var(--light-tan);display:flex;align-items:center;justify-content:center;font-size:48px">${catEmoji(l.category)}</div>`;
   const tierBadge = {filet:'🥩 Prime', t_bone:'🥩 Choice', sirloin:'🥩 Sirloin', ribeye:'🥩 Ribeye', farm_to_table:'🌿 Farm to Table'}[l.tier] || '';
-  const badge = l.is_featured
+  const badge = l.is_sample
+    ? '<span class="listing-badge sample-badge">Sample listing</span>'
+    : l.is_featured
     ? `<span class="listing-badge featured">${tierBadge || '⭐ Featured'}</span>`
     : '<span class="listing-badge new">New</span>';
   const price = l.price
@@ -4628,7 +4636,7 @@ async function openListing(id) {
       : NO_PRICE_CATS.includes(l.category) ? '' : `<span style="font-size:18px;color:#888;font-style:italic">Call for price</span>`;
 
     // Tier badge
-    const tierBadge = {filet:'🥩 Prime Partner', t_bone:'🥩 Choice Advertiser', sirloin:'🥩 Sirloin Featured',
+    const tierBadge = l.is_sample ? 'Sample listing' : {filet:'🥩 Prime Partner', t_bone:'🥩 Choice Advertiser', sirloin:'🥩 Sirloin Featured',
       ribeye:'🥩 Ribeye Featured', farm_to_table:'🌿 Farm to Table', burger:'🍔 Standard'}[l.tier] || '';
 
     // Meta pills
@@ -4647,7 +4655,9 @@ async function openListing(id) {
     // Contact section — show phone only if logged in
     let contactHtml = '';
     const rentGate = l.category === 'bull_rental' && authToken && !(currentUser && String(currentUser.id) === String(l.user_id)) && !l.rent_acked;
-    if (rentGate) {
+    if (l.is_sample) {
+      contactHtml = `<div class="sample-note"><strong>This is a sample listing.</strong> It shows how a listing looks on Herd Hub. There's no seller behind it, so there's no one to call or message. Real listings show who's selling and how to reach them.</div>`;
+    } else if (rentGate) {
       contactHtml = `
         <div id="rent-ack-box" style="background:#f9f4ec;border:1px solid var(--light-tan);border-radius:6px;padding:14px">
           <label style="display:flex;gap:10px;align-items:flex-start;font-size:13px;line-height:1.5;cursor:pointer;color:#333">
@@ -4684,6 +4694,7 @@ async function openListing(id) {
           <div style="text-align:right">${priceHtml}</div>
         </div>
 
+        ${l.is_sample ? `<div class="sample-note" style="margin-bottom:16px"><strong>Sample listing.</strong> Not a real animal or item for sale.</div>` : ''}
         ${pills ? `<div style="display:flex;flex-wrap:wrap;gap:8px;margin-bottom:16px">${pills}</div>` : ''}
 
         ${l.category === 'farm_to_table' || l.category === 'processors' ? buildFtfDetail(l) : ''}

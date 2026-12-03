@@ -18,7 +18,7 @@ These scripts drive a running copy of the app against a throwaway Postgres. They
 Each script expects a clean `listings` table, because some of them count results. Clear it between scripts:
 
 ```bash
-node -e "const {Pool}=require('pg');const p=new Pool({connectionString:'postgres://test:test@localhost:54329/herdhub'});p.query('DELETE FROM listing_photos; DELETE FROM listings;').then(()=>p.end())"
+node -e "const {Pool}=require('pg');const p=new Pool({connectionString:'postgres://test:test@localhost:54329/herdhub'});p.query('DELETE FROM listing_photos; DELETE FROM messages; DELETE FROM listings;').then(()=>p.end())"
 ```
 
 | Script | Covers |
@@ -31,7 +31,10 @@ node -e "const {Pool}=require('pg');const p=new Pool({connectionString:'postgres
 | `test-rent.js` | Bulls for Rent: the acknowledgment on posting and inquiring, fields, editing, lease template |
 | `test-bulltype.js` | Bull type on Bulls and Bulls for Rent: saving, editing, other categories ignored, browse filter |
 | `test-rent2.js` | Bulls for Rent homepage row (Ribeye, then Sirloin first) and browse filters: breed, lease length, hauling, state |
+| `test-samples.js` | Sample listings: admin preview, load (fetches the real Pexels photos, needs the network, about a minute), refusing a second load, the sample account (no sign-in, no reset), real listings first in every sort, no samples in the Prime/Choice ad columns, no contact or phone, counts, noindex on shared links, one-button removal with photo files. Run it with `UPLOAD_DIR` set to the server's upload folder so it can check the files are gone |
 
-`test-f2t2.js` and `test-rent2.js` check the homepage, which the server caches for 5 minutes: restart the server before each.
+`test-f2t2.js`, `test-rent2.js` and `test-samples.js` check the homepage, which the server caches for 5 minutes: restart the server before each.
+
+To see uploaded photos in a browser on the local copy, the server serves `/uploads` from `public/uploads`, not `UPLOAD_DIR`: link one to the other (`ln -s <UPLOAD_DIR> <scratch>/app/public/uploads`).
 
 Each prints its checks and ends with `N passed, M failed`.

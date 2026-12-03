@@ -60,7 +60,7 @@ function excerpt(text, max = 150) {
 function listingMeta(l) {
   const sold = l.status === 'sold';
   const where = [l.city, l.state].filter(Boolean).join(', ');
-  const title = (sold ? 'SOLD: ' : '') + String(l.title || 'Listing').trim();
+  const title = (sold ? 'SOLD: ' : '') + (l.is_sample ? 'Sample listing: ' : '') + String(l.title || 'Listing').trim();
   const bits = [fmtPrice(l.price, l.price_type), fmtCat(l.category), where].filter(Boolean);
   const description = bits.join(' · ') + (l.description ? '. ' + excerpt(l.description) : '');
   return {
@@ -93,6 +93,8 @@ function renderListingPage(l) {
   html = setMeta(html, 'name', 'twitter:title', m.title);
   html = setMeta(html, 'name', 'twitter:description', m.description);
   html = setMeta(html, 'name', 'twitter:image', m.image);
+  // Sample listings stay out of search results
+  if (l.is_sample) html = html.replace('</head>', () => '<meta name="robots" content="noindex">\n</head>');
   return html;
 }
 

@@ -104,7 +104,7 @@ router.post('/login', async (req, res) => {
 
     // Step 1 — Look up user
     const { rows } = await query(
-      'SELECT id, email, name, role, password_hash, email_verified_at, is_banned, token_version FROM users WHERE email = $1',
+      'SELECT id, email, name, role, password_hash, email_verified_at, is_banned, token_version, is_sample FROM users WHERE email = $1',
       [identifier]
     );
     const user = rows[0] || null;
@@ -122,7 +122,8 @@ router.post('/login', async (req, res) => {
     }
 
     // Step 3 — Verify password
-    const valid = user ? await bcrypt.compare(password, user.password_hash) : false;
+    // The sample-listings account can never sign in
+    const valid = user && !user.is_sample ? await bcrypt.compare(password, user.password_hash) : false;
 
     if (!user || !valid) {
       // Step 4 — Record failed attempt (non-fatal). Escalating lockout:
@@ -401,7 +402,7 @@ router.post('/forgot-password', async (req, res) => {
     if (!email) return res.status(400).json({ error: 'Email required' });
 
     const { rows } = await query(
-      'SELECT id, name, email FROM users WHERE email=$1', [email.toLowerCase()]
+      'SELECT id, name, email FROM users WHERE email=$1 AND NOT is_sample', [email.toLowerCase()]
     );
     // Always return success — don't reveal if email exists
     if (!rows.length) return res.json({ message: 'If that email is registered you will receive a reset link shortly.' });

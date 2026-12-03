@@ -503,7 +503,7 @@ SEO_PAGES.forEach(path => {
 // animal. /listing/:id/og.jpg is a 1200x630 JPEG card from the first photo.
 async function loadListingForShare(id) {
   const { rows } = await query(
-    `SELECT l.id, l.title, l.description, l.price, l.price_type, l.category, l.city, l.state, l.status,
+    `SELECT l.id, l.title, l.description, l.price, l.price_type, l.category, l.city, l.state, l.status, l.is_sample,
             (SELECT url FROM listing_photos WHERE listing_id = l.id ORDER BY sort_order LIMIT 1) AS photo_url
        FROM listings l
       WHERE l.id = $1 AND l.status IN ('active', 'sold', 'expired')`,
@@ -692,7 +692,7 @@ async function start() {
         const { rows: expiringSoon } = await query(
           `SELECT l.id, l.title, l.expires_at, l.launch_promo, u.name, u.email
            FROM listings l JOIN users u ON u.id = l.user_id
-           WHERE l.status='active' AND l.deleted_at IS NULL
+           WHERE l.status='active' AND l.deleted_at IS NULL AND NOT l.is_sample
              AND l.expires_at IS NOT NULL
              AND l.expires_at BETWEEN NOW() + INTERVAL '2 days 22 hours'
                                    AND NOW() + INTERVAL '3 days 2 hours'`
@@ -725,7 +725,7 @@ async function start() {
         for (const s of searches) {
           // Find listings posted since last alert (or last 24h if never alerted)
           const since = s.last_alerted_at || new Date(Date.now() - 86400000);
-          const conditions = [`l.status='active'`, `l.created_at > $1`];
+          const conditions = [`l.status='active'`, `NOT l.is_sample`, `l.created_at > $1`];
           const params = [since];
           let p = 2;
           if (s.category)   { conditions.push(`l.category=$${p}`);        params.push(s.category);  p++; }
@@ -867,7 +867,7 @@ async function start() {
           const { rows: stateListings } = await query(
             `SELECT l.id, l.title, l.category, l.city, l.price, l.price_type
              FROM listings l
-             WHERE l.state=$1 AND l.status='active'
+             WHERE l.state=$1 AND l.status='active' AND NOT l.is_sample
                AND l.created_at > NOW() - INTERVAL '7 days'
              ORDER BY l.created_at DESC LIMIT 5`,
             [u.state]
