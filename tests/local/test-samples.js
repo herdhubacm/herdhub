@@ -60,6 +60,9 @@ async function post(tok, fields) {
   ok(counts.expiring === 0, 'samples never expire, so no expiry emails');
   const nophoto = (await q(`SELECT COUNT(*)::int n FROM listings l WHERE is_sample AND NOT EXISTS (SELECT 1 FROM listing_photos p WHERE p.listing_id=l.id)`)).rows[0].n;
   ok(nophoto === 0, 'every sample has a photo', nophoto);
+  const shared = (await q(`SELECT p.storage_key FROM listing_photos p JOIN listings l ON l.id=p.listing_id WHERE l.is_sample
+    GROUP BY p.storage_key HAVING COUNT(DISTINCT p.listing_id) > 1`)).rows;
+  ok(shared.length === 0, 'no two samples share a photo, so side-by-side cards never repeat a picture', shared.slice(0, 3));
   r = await api(admin, 'POST', '/api/admin/samples/load');
   ok(r.status === 409, 'loading twice is refused', r.body);
 
